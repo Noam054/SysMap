@@ -32,7 +32,7 @@ Every question has `id`, `type` and `label` (the text the user reads).
 | `type` | `text`, `number`, `boolean` (yes/no), `choice` (pick one) or `list` (repeating rows). |
 | `label` | The question shown to the user. |
 | `required` | `true` to force an answer. Default is optional. |
-| `help` | Optional small grey explanation under the question. |
+| `help` | Optional small grey explanation under the question. On a `list` it is not shown next to the list: it explains the list's "+ Add …" button in the "?" window at the top of the page. |
 | `placeholder` | Optional hint inside text and number boxes. |
 | `min`, `max` | Optional limits for `number`. |
 | `options` | Required for `choice` (unless it has `options_from`): a list of texts, e.g. `["web", "app", "database"]`. |
@@ -44,7 +44,8 @@ Every question has `id`, `type` and `label` (the text the user reads).
 | `start_empty` | Optional for `list`: `true` starts with no rows (only an "+ Add …" button), e.g. other sites or connections. Other lists start with one row. |
 | `duplicate` | Optional for `list`: `true` adds a "Duplicate" button on each row. It opens a pop-up with a copy of the row's answers (the name gets the next number, e.g. `web-1` → `web-2`) to change before adding it. |
 | `copy_from_site` | Optional for `list` at the top level or in an `other_sites` block: `true` adds a "Copy from another site…" button under the list. The pop-up asks which row of another site to pull into this site, and shows the copy (same name) with this site's choices: a segment with the same name is kept, otherwise it is chosen again. |
-| `collapsible` | Optional for `list`: `false` draws the list without a section header to minimize: only its rows and its "+ Add …" button (e.g. other sites). |
+| `collapsible` | Optional for `list`: `false` draws the list without a section header to minimize: only its rows and its "+ Add …" button (e.g. sites, connections, steps). |
+| `create_label` | Optional for `list`: the add button's text while the list has no rows, e.g. `"Create skipping process"`; after the first row it is `add_label` again ("+ Add step"). |
 | `add_label` | Optional for `list`: the text of its add button, e.g. `"Add new site"` (default "Add " + the row label). |
 | `item` | Required for `list`: the questions asked for every row (same format, one level deep or more). |
 | `row_label` | Optional name of a list row, e.g. `"Server"` gives "Server 1", "+ Add server", and `"Site"` gives "+ Add site". |
@@ -61,6 +62,9 @@ Every question has `id`, `type` and `label` (the text the user reads).
   "show_if": { "question": "has_dr", "equals": true } }
 ```
 
+To show a question for any of several answers, use `"in"` instead of `"equals"`, e.g.
+`"show_if": { "question": "action", "in": ["Turn off a server", "Turn on a server"] }`.
+
 The question in `show_if` must come **earlier** in the same list. Answers to hidden questions are never saved,
 and a hidden question is never required.
 
@@ -76,7 +80,8 @@ Fixed `options` are added after them:
 ```
 
 `options_from` can also be a list, to offer the answers of several lists. The last part of a path is a `text`
-question; the parts before it are list questions:
+or `choice` question (e.g. `"/sites.site"`: every site picked in the site blocks); the parts before it are list
+questions:
 
 | Path | Means |
 |---|---|
@@ -112,14 +117,16 @@ The diagram is drawn from a fixed set of question ids. Other questions are saved
 | Question id | Type | Used for |
 |---|---|---|
 | `system_name` | text | the system's name (the title of its diagram) |
-| `primary_site` | choice | the site of the top-level `segments`, `servers` and `connections` |
+| `primary_site` | choice | up to version 5: the site of the top-level `segments`, `servers` and `connections`. From version 6 it is asked at the end and only says which site is the primary one |
+| `sites` | list of `site`, `segments`, `servers` (version 6) | one block per site, all alike (the "+ Add site" button); which one is primary or DR is asked at the end |
 | `segments` | list of `name`, `subnet` | network segments: a framed box inside the site, with its subnet (e.g. `14.151.0.0/24`) |
 | `servers` | list of `name`, `role`, `os`, `segment` | servers, drawn inside the box of their `segment` (or loose in the site when it has none) |
 | `connections` | list of `from`, `to`, `direction`, `protocol`, `ports` | From version 4: one top-level list at the end for all sites, with `from` and `to` picking one or more segments (`multiple`); each pair of a `from` and a `to` is one arrow. Before: arrows between servers and/or segments (a port opening can be from or to a whole segment); `"All endpoints"` is a tag on the card instead. `direction` is read from the start of the option: `Incoming…` (the "To" side opens it), `Both…`, anything else is outgoing |
 | `other_sites` | list of `site` + the same `segments`, `servers` (and `connections` in version 3) | one block per other site (the "+ Add site" button) |
-| `dr_site` | choice, first option `"No DR site"` | the DR site, marked "DR" in the diagram |
+| `dr_site` | choice, first option `"No DR site"` (up to version 5) | the DR site, marked "DR" in the diagram |
+| (version 6) | — | there is no DR question: every site that is not the primary one acts as a DR site and is marked "DR" once the primary site is picked. The model keeps `dr_sites` (and `dr_site`, the first one, for older readers) |
 | `standby` | boolean, in each server row (version 5) | the server is turned off right now: drawn grey with an "OFF" tag |
-| `skipping` | list of `action`, `server`, `note` (version 5) | the skipping process: steps in order, each turning one server off or on (`action` starting with "Turn on…", else off); `server` is a server key like `core-1 (Sapir)`. "Play skipping" on the system's page animates them |
+| `skipping` | list of steps (version 5: `action`, `server`, `note`; version 6 below) | the skipping process, steps in order. "Play skipping" on the system's page animates them. The action is read from words of the chosen option: "Turn off/on" (`servers`, several allowed; v5: one `server`), "Stop/Start" a service (`servers`, `service`: greyed like off, tag "STOPPED"), "load balancer"/"VIP" (`balancer`, `from_servers` → `to_servers`: the first get no traffic and are grey, tag "NO TRAFFIC"), "failover" (`old_primary` → `new_primary`: a "PRIMARY DB" tag moves), "DNS", "queue", "Other" (`details`), "Check"/"verify" (`check`), "Notify" (`notify`). Those described in words change nothing in the picture. Server answers are keys like `core-1 (Sapir)` |
 
 From version 4, server and segment names are `distinct` within a site (another site may use the same names),
 a server is never named like a segment of its site (`not_in`), and a connection names its ends as

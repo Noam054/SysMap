@@ -14,6 +14,9 @@ def _visible(question, answers):
     cond = question.get("show_if")
     if not cond:
         return True
+    # "equals": one answer; "in": any of several (e.g. a skipping step's server, for "Turn off" and "Turn on").
+    if isinstance(cond.get("in"), list):
+        return answers.get(cond["question"]) in cond["in"]
     return answers.get(cond["question"]) == cond["equals"]
 
 

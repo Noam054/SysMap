@@ -199,8 +199,8 @@ class OptionsFromSchemaTests(unittest.TestCase):
 
     def test_bad_references(self):
         self.assertIn("not a question here or around", " ".join(check_definition(self._def("nothing.name"))))
-        self.assertIn("not a text question", " ".join(check_definition(self._def("servers.site"))))
-        self.assertIn("not a text question", " ".join(check_definition(self._def("servers"))))
+        self.assertIn("not a choice or text question", " ".join(check_definition(self._def("servers.site"))))
+        self.assertIn("not a choice or text question", " ".join(check_definition(self._def("servers"))))
         self.assertIn("must look like", " ".join(check_definition(self._def("servers..name"))))
 
 

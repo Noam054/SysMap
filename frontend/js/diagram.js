@@ -179,7 +179,7 @@ export function layout(models, { showSystems = true } = {}) {
   );
   models.forEach((m) => (m.sites || []).forEach(ensureSite));
   const siteNames = [...bySite.keys()].sort((a, b) => a.localeCompare(b));
-  const drSites = new Set(models.map((m) => m.dr_site).filter(Boolean));
+  const drSites = new Set(models.flatMap(drSitesOf));
 
   // Size everything inside each site (positions relative to the site's corner for now).
   const siteBoxes = siteNames.map((name) => {
@@ -534,51 +534,100 @@ function serverIcon(cx, top, role) {
 // - a connection is idle when one of its ends is an off server or an idle segment ("All endpoints" is always
 //   in use). It is drawn grey, never removed.
 // off: the keys of the servers that are off (default: those on standby in the answers).
-export function activeState(model, off) {
+// more, optional (skipping steps): { stopped, drained }: servers whose service is stopped, and servers a load
+// balancer sends no traffic to. They stay on, but leave their communication unused just like a server that is off.
+export function activeState(model, off, more = {}) {
   const servers = model.servers || [];
   const offServers = new Set(off ?? servers.filter((s) => s.off).map((s) => s.key));
+  const stoppedServers = new Set(more.stopped || []);
+  const drainedServers = new Set(more.drained || []);
+  const unused = (key) => offServers.has(key) || stoppedServers.has(key) || drainedServers.has(key);
   const idleSegments = new Set();
   for (const g of model.segments || []) {
     const members = servers.filter((s) => s.site === g.site && s.segment === g.name);
-    if (members.length && members.every((s) => offServers.has(s.key))) idleSegments.add(g.key);
+    if (members.length && members.every((s) => unused(s.key))) idleSegments.add(g.key);
   }
-  const used = (end) => end === ENDPOINTS || !(offServers.has(end) || idleSegments.has(end));
+  const used = (end) => end === ENDPOINTS || !(unused(end) || idleSegments.has(end));
   const idleConnections = new Set();
   (model.connections || []).forEach((c, i) => { if (!used(c.from) || !used(c.to)) idleConnections.add(i); });
-  return { offServers, idleSegments, idleConnections };
+  return { offServers, stoppedServers, drainedServers, idleSegments, idleConnections };
 }
 
 const connText = (c) => `${c.from} ${c.both ? "↔" : "→"} ${c.to}`;
 const listText = (items, most = 3) =>
   items.slice(0, most).join(", ") + (items.length > most ? ` and ${items.length - most} more` : "");
 
+// What a skipping step does, in a few words: "Turn off core-1 (Ofek)", "DNS change: core.corp → 10.2.1.10".
+export const STEP_NAMES = {
+  off: "Turn off", on: "Turn on", stop: "Stop service", start: "Start service", lb: "Load balancer / VIP",
+  dns: "DNS change", failover: "Database failover", queues: "Message queues", check: "Check", notify: "Notify", other: "Other",
+};
+// The servers a step names (models saved by version 5 have one "server").
+export const stepServers = (step) => step.servers || (step.server ? [step.server] : []);
+export function stepWhat(step) {
+  const servers = listText(stepServers(step));
+  const fromTo = (x) => `${listText(x.from || [])} → ${listText(x.to || [])}`;
+  switch (step.action) {
+    case "off": case "on": return servers;
+    case "stop": case "start": return `${step.service || "service"} on ${servers}`;
+    case "lb": return `${step.balancer ? step.balancer + ": " : ""}${fromTo(step)}`;
+    case "failover": return `primary ${fromTo(step)}`;
+    default: return step.details || "";
+  }
+}
+export function stepText(step) {
+  const what = stepWhat(step);
+  const name = STEP_NAMES[step.action] || STEP_NAMES.other;
+  return !what ? name : ["off", "on"].includes(step.action) ? `${name} ${what}` : `${name}: ${what}`;
+}
+
 // The skipping process, frame by frame: the start, then one frame per step. Each frame has the state after it
-// (see activeState), what the step changed, and a caption.
+// (see activeState: off, stopped and drained servers, and what they leave unused), the primary database servers,
+// what the step changed, the servers it touches, and a caption.
 export function skippingFrames(model) {
-  const steps = model.skipping || [];
+  const steps = (model.skipping || []).map((st) => ({ ...st, servers: stepServers(st) }));
   const conns = model.connections || [];
-  let state = activeState(model);
-  const off = state.offServers;
+  // The primary databases at the start: the "from" of each failover that an earlier failover did not move to.
+  const primaryDb = new Set();
+  const moved = new Set();
+  for (const st of steps.filter((x) => x.action === "failover")) {
+    for (const k of st.from || []) if (!moved.has(k)) primaryDb.add(k);
+    for (const k of st.to || []) moved.add(k);
+  }
+  let off = new Set((model.servers || []).filter((s) => s.off).map((s) => s.key));
+  let stopped = new Set();
+  let drained = new Set();
+  let pdb = new Set(primaryDb);
+  let state = activeState(model, off, { stopped, drained });
   const frames = [{
-    step: 0, ...state, server: null, stopped: [], started: [],
-    caption: off.size
-      ? `Before skipping: ${listText([...off])} ${off.size === 1 ? "is" : "are"} turned off, so the grey communication is open but not in use.`
+    step: 0, ...state, primaryDb: pdb, touched: [], server: null, stopped: [], started: [],
+    caption: state.offServers.size
+      ? `Before skipping: ${listText([...state.offServers])} ${state.offServers.size === 1 ? "is" : "are"} turned off, so the grey communication is open but not in use.`
       : "Before skipping: every server is on.",
   }];
   steps.forEach((step, i) => {
-    const next = new Set(state.offServers);
-    if (step.action === "on") next.delete(step.server); else next.add(step.server);
-    const after = activeState(model, next);
-    const stopped = [...after.idleConnections].filter((c) => !state.idleConnections.has(c));
-    const started = [...state.idleConnections].filter((c) => !after.idleConnections.has(c));
-    const what = `${step.action === "on" ? "Turn on" : "Turn off"} ${step.server}`;
+    [off, stopped, drained, pdb] = [new Set(off), new Set(stopped), new Set(drained), new Set(pdb)];
+    const each = (keys, f) => (keys || []).forEach(f);
+    let touched = step.servers;
+    if (step.action === "off") each(step.servers, (k) => off.add(k));
+    if (step.action === "on") each(step.servers, (k) => off.delete(k));
+    if (step.action === "stop") each(step.servers, (k) => stopped.add(k));
+    if (step.action === "start") each(step.servers, (k) => stopped.delete(k));
+    if (step.action === "lb" || step.action === "failover") touched = [...(step.from || []), ...(step.to || [])];
+    if (step.action === "lb") { each(step.from, (k) => drained.add(k)); each(step.to, (k) => drained.delete(k)); }
+    if (step.action === "failover") { each(step.from, (k) => pdb.delete(k)); each(step.to, (k) => pdb.add(k)); }
+    // DNS, queues, checks, notices and other steps change nothing in the picture.
+    const after = activeState(model, off, { stopped, drained });
+    const stoppedConns = [...after.idleConnections].filter((c) => !state.idleConnections.has(c));
+    const startedConns = [...state.idleConnections].filter((c) => !after.idleConnections.has(c));
     const effect = [
-      stopped.length ? `Stops: ${listText(stopped.map((c) => connText(conns[c])))}.` : "",
-      started.length ? `Starts: ${listText(started.map((c) => connText(conns[c])))}.` : "",
+      stoppedConns.length ? `Stops: ${listText(stoppedConns.map((c) => connText(conns[c])))}.` : "",
+      startedConns.length ? `Starts: ${listText(startedConns.map((c) => connText(conns[c])))}.` : "",
     ].filter(Boolean).join(" ");
     frames.push({
-      step: i + 1, ...after, server: step.server, action: step.action, stopped, started,
-      caption: `Step ${i + 1} of ${steps.length}: ${what}.${step.note ? " " + step.note.replace(/\.?$/, ".") : ""}${effect ? " " + effect : ""}`,
+      step: i + 1, ...after, primaryDb: pdb, touched, server: touched[0] || null, action: step.action,
+      stopped: stoppedConns, started: startedConns,
+      caption: `Step ${i + 1} of ${steps.length}: ${stepText(step)}.${step.note ? " " + step.note.replace(/\.?$/, ".") : ""}${effect ? " " + effect : ""}`,
     });
     state = after;
   });
@@ -592,6 +641,11 @@ const STATE_STYLE = `<style>
 .srv .off-tag { opacity: 0; transition: opacity .4s; }
 .srv.off .body { opacity: .32; filter: grayscale(1); }
 .srv.off .off-tag { opacity: 1; }
+.srv .stop-tag, .srv .drain-tag, .srv .pdb-tag { opacity: 0; transition: opacity .4s; }
+.srv.stopped .body, .srv.drained .body { opacity: .32; filter: grayscale(1); }
+.srv.stopped:not(.off) .stop-tag { opacity: 1; }
+.srv.drained:not(.off):not(.stopped) .drain-tag { opacity: 1; }
+.srv.pdb .pdb-tag { opacity: 1; }
 .seg.idle { opacity: .55; filter: grayscale(1); }
 .conn.idle path { stroke: #a9b3bf; stroke-dasharray: 7 6; stroke-width: 1.7; }
 .conn.idle path[marker-end] { marker-end: url(#arrow-idle); }
@@ -609,14 +663,18 @@ function pcIcon(cx, top) {
     `<rect x="${round(cx - 9)}" y="${top + 27}" width="18" height="3" rx="1.5" fill="#4f6478"/>`;
 }
 
+// A model's DR sites: "dr_sites" (v6 may have several), or the one "dr_site" of models saved earlier.
+export const drSitesOf = (m) => (Array.isArray(m.dr_sites) ? m.dr_sites : m.dr_site ? [m.dr_site] : []).filter(Boolean);
+
 // Turns the layout into an SVG string. Colours are inline so the exported file looks the same everywhere.
 // options: { showSystems } (see layout) and { background: false } for a see-through picture (the app
 // draws a dotted canvas behind it). Downloaded files keep the default white background.
 export function renderSvg(models, options = {}) {
   if (!models || !models.length) return null;
   const L = layout(models, options);
-  const states = new Map(models.map((m) => [m.system, activeState(m)]));
-  const stateOf = (system) => states.get(system) || activeState({});
+  // The picture shows the state before skipping (see skippingFrames).
+  const states = new Map(models.map((m) => [m.system, skippingFrames(m)[0]]));
+  const stateOf = (system) => states.get(system) || skippingFrames({})[0];
   const out = [];
   out.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L.width} ${L.height}" width="${L.width}" height="${L.height}" ` +
@@ -660,7 +718,8 @@ export function renderSvg(models, options = {}) {
       Array.from({ length: e.pcs - 1 }, (_, i) => pcIcon(e.x + G.endPad + step * (i + 1), e.y + 88)).join("");
     out.push(
       `<g><title>All endpoints: the workstations of every site</title>` +
-        `<rect x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" fill="${C.endFill}"/>` +
+        // A see-through tint (on white it looks like endFill), so the canvas's own dot grid shows through it unchanged.
+        `<rect x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" fill="#5fb8a6" fill-opacity="0.11"/>` +
         `<line x1="${e.x}" y1="${e.y}" x2="${e.x + e.w}" y2="${e.y}" stroke="${C.endLine}" stroke-width="1.6"/>` +
         `<text x="${round(e.x + e.w / 2)}" y="${e.y + e.h - 20}" text-anchor="middle" font-size="16" font-weight="700" fill="${C.endText}">Endpoints</text>` +
         pcs + `</g>`,
@@ -710,14 +769,22 @@ export function renderSvg(models, options = {}) {
     const cx = s.x + s.w / 2;
     const detail = [s.role, s.os].filter(Boolean).join(" · ");
     const sub = L.systems.length ? `${s.system}${detail ? " · " + detail : ""}` : detail;
-    const off = stateOf(s.system).offServers.has(s.ref);
+    const st = stateOf(s.system);
+    const classes = [["off", st.offServers], ["stopped", st.stoppedServers], ["drained", st.drainedServers], ["pdb", st.primaryDb]]
+      .filter(([, set]) => set.has(s.ref)).map(([c]) => " " + c).join("");
+    const tag = (cls, x, w, fill, text) =>
+      `<g class="${cls}"><rect x="${round(x)}" y="${s.y}" width="${w}" height="17" rx="8.5" fill="${fill}"/>` +
+      `<text x="${round(x + w / 2)}" y="${s.y + 12.5}" text-anchor="middle" font-size="10" font-weight="700" fill="#ffffff">${text}</text></g>`;
     out.push(
-      `<g class="srv${off ? " off" : ""}" data-key="${escapeXml(s.ref)}"><title>${escapeXml(`${s.name}${L.systems.length ? ` (${s.system})` : ""}${detail ? " – " + detail : ""}`)}</title><g class="body">` +
+      `<g class="srv${classes}" data-key="${escapeXml(s.ref)}"><title>${escapeXml(`${s.name}${L.systems.length ? ` (${s.system})` : ""}${detail ? " – " + detail : ""}`)}</title><g class="body">` +
         serverIcon(cx, s.y + 4, s.role) +
         `<text x="${cx}" y="${s.y + 66}" text-anchor="middle" font-weight="600" fill="${C.text}" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${escapeXml(truncate(s.name, 18))}</text>` +
         `<text x="${cx}" y="${s.y + 81}" text-anchor="middle" font-size="11" fill="${C.muted}" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${escapeXml(truncate(sub, 22))}</text>` +
-        `</g><g class="off-tag"><rect x="${cx + 14}" y="${s.y}" width="32" height="17" rx="8.5" fill="#5d6b7b"/>` +
-        `<text x="${cx + 30}" y="${s.y + 12.5}" text-anchor="middle" font-size="10" font-weight="700" fill="#ffffff">OFF</text></g>` +
+        `</g>` +
+        tag("off-tag", cx + 14, 32, "#5d6b7b", "OFF") +
+        tag("stop-tag", cx + 14, 60, "#5d6b7b", "STOPPED") +
+        tag("drain-tag", cx + 14, 72, "#5d6b7b", "NO TRAFFIC") +
+        tag("pdb-tag", cx - 90, 76, "#b45309", "PRIMARY DB") +
         `</g>`,
     );
   }

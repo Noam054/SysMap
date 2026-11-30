@@ -77,7 +77,7 @@ def _check_questions(questions, prefix, errors, stack):
                         if label is not None and (not isinstance(label, str) or "{value}" not in label):
                             errors.append(f"{where}: an options_from label must be a text with {{value}} in it")
                         ref = ref.get("path")
-                    _check_path(ref, where, "options_from", stack, errors, {"text"})
+                    _check_path(ref, where, "options_from", stack, errors, {"text", "choice"})
                 if options is not None and (
                     not isinstance(options, list) or not all(isinstance(o, str) and o for o in options)
                 ):
@@ -137,6 +137,8 @@ def _check_questions(questions, prefix, errors, stack):
                 errors.append(f"{where}: {flag} must be true or false, on a list question")
         if "add_label" in q and (not isinstance(q["add_label"], str) or not q["add_label"].strip() or qtype != "list"):
             errors.append(f"{where}: add_label must be a text, on a list question")
+        if "create_label" in q and (not isinstance(q["create_label"], str) or not q["create_label"].strip() or qtype != "list"):
+            errors.append(f"{where}: create_label must be a text, on a list question")
 
         for flag in ("duplicate", "copy_from_site"):
             if flag in q and (not isinstance(q[flag], bool) or qtype != "list"):
@@ -199,8 +201,14 @@ def _find(questions, qid):
 
 
 def _check_show_if(cond, where, by_id, errors):
-    if not isinstance(cond, dict) or "question" not in cond or "equals" not in cond:
-        errors.append(f"{where}: show_if must look like {{\"question\": \"some_id\", \"equals\": true}}")
+    if not isinstance(cond, dict) or "question" not in cond or ("equals" in cond) == ("in" in cond):
+        errors.append(
+            f"{where}: show_if must look like {{\"question\": \"some_id\", \"equals\": true}} "
+            "or {\"question\": \"some_id\", \"in\": [\"option\", ...]}"
+        )
+        return
+    if "in" in cond and (not isinstance(cond["in"], list) or not cond["in"]):
+        errors.append(f"{where}: show_if 'in' must be a non-empty list of answers")
         return
     ref = by_id.get(cond["question"])
     if ref is None:
@@ -208,10 +216,12 @@ def _check_show_if(cond, where, by_id, errors):
             f"{where}: show_if refers to '{cond['question']}', which must be an earlier question in the same list"
         )
         return
-    if ref.get("type") == "boolean" and not isinstance(cond["equals"], bool):
-        errors.append(f"{where}: '{cond['question']}' is yes/no, so show_if 'equals' must be true or false")
-    if ref.get("type") == "choice" and cond["equals"] not in ref.get("options", []):
-        errors.append(f"{where}: show_if 'equals' is not one of the options of '{cond['question']}'")
+    key = "in" if "in" in cond else "equals"
+    values = cond["in"] if key == "in" else [cond["equals"]]
+    if ref.get("type") == "boolean" and not all(isinstance(v, bool) for v in values):
+        errors.append(f"{where}: '{cond['question']}' is yes/no, so show_if '{key}' must be true or false")
+    if ref.get("type") == "choice" and any(v not in ref.get("options", []) for v in values):
+        errors.append(f"{where}: show_if '{key}' is not one of the options of '{cond['question']}'")
 
 
 def check_directory(directory):

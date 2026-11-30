@@ -9,6 +9,8 @@ const isNumber = (v) => typeof v === "number" && Number.isFinite(v);
 export function isVisible(question, answers) {
   const cond = question.show_if;
   if (!cond) return true;
+  // "equals": one answer; "in": any of several (e.g. a skipping step's server, for "Turn off" and "Turn on").
+  if (Array.isArray(cond.in)) return cond.in.includes(answers[cond.question]);
   return answers[cond.question] === cond.equals;
 }
 

@@ -51,10 +51,11 @@ def _same(a, b):
 
 def _site_blocks(answers):
     """(answers of one site, site name): the top level is the primary site, then each "Add site" block (v3).
+    v6: every site is an "Add site" block ('sites'); the primary site is only picked at the end.
     Older answers: v2 lists servers of other sites in 'other_servers' (each with its own 'site'),
     and v1 gives a site per server with no primary site."""
     yield answers, _text(answers.get("primary_site"))
-    for block in _rows(answers.get("other_sites")):
+    for block in _rows(answers.get("other_sites")) + _rows(answers.get("sites")):
         yield block, _text(block.get("site"))
 
 
@@ -67,8 +68,35 @@ def _subnet(text):
 def _dr_site(answers):
     if "has_dr" in answers:  # v1: a yes/no question, then the DR site typed in
         return _text(answers.get("dr_site")) if answers.get("has_dr") else ""
-    dr = _text(answers.get("dr_site"))  # v2 and later: a dropdown that starts with "No DR site"
+    dr = _text(answers.get("dr_site"))  # v2 to v5: a dropdown that starts with "No DR site"
     return "" if dr == NO_DR else dr
+
+
+def _dr_sites(answers):
+    """Every DR site. v6: every site that is not the primary one acts as a DR site (none until the primary site
+    is picked). Older versions have at most one."""
+    if "sites" in answers:
+        primary = _text(answers.get("primary_site"))
+        blocks = [_text(b.get("site")) for b in _rows(answers.get("sites"))]
+        return list(dict.fromkeys(s for s in blocks if s and s != primary)) if primary else []
+    dr = _dr_site(answers)
+    return [dr] if dr else []
+
+
+# A skipping step's action, from words of the chosen option (v5: "Turn off a server" / "Turn on a server";
+# v6 adds the rest). The first match wins. Same list in frontend/js/model.js.
+STEP_ACTIONS = [
+    ("turn on", "on"), ("turn off", "off"), ("stop", "stop"), ("start", "start"), ("load balancer", "lb"),
+    ("vip", "lb"), ("dns", "dns"), ("failover", "failover"), ("queue", "queues"), ("check", "check"),
+    ("verify", "check"), ("notify", "notify"),
+]
+# The answer that describes a step in words, for the actions that are not "details".
+STEP_TEXT = {"check": "check", "notify": "notify"}
+
+
+def _step_action(text):
+    t = _text(text).lower()
+    return next((action for word, action in STEP_ACTIONS if word in t), "other")
 
 
 def node_key(name, site):
@@ -125,27 +153,48 @@ def normalize(answers):
             if conn["from"] != conn["to"] and not any(_same(conn, other) for other in connections):
                 connections.append(conn)
 
-    skipping = []  # v5: the steps that move the system to another site, each turning one server off or on
+    # v5: the steps that move the system to another site. v5 steps turn one server off or on; v6 steps may pick
+    # several servers, stop or start a service, switch a load balancer, fail a database over, or be described in words.
+    server_keys = {s["key"] for s in servers}
+
+    def picked(value):
+        return [k for k in (end(n, "") for n in _names(value)) if k in server_keys]  # gone servers are dropped
+
+    skipping = []
     for step in _rows(answers.get("skipping")):
-        key = end(_text(step.get("server")), "")
-        if key in {s["key"] for s in servers}:  # a server that no longer exists is dropped
-            action = "on" if _text(step.get("action")).lower().startswith("turn on") else "off"
-            skipping.append({"action": action, "server": key, "note": _text(step.get("note"))})
+        action = _step_action(step.get("action"))
+        if action in ("off", "on", "stop", "start"):
+            chosen = picked(step.get("servers") if "servers" in step else step.get("server"))
+            if not chosen:  # every server it named is gone
+                continue
+            item = {"action": action, "servers": chosen}
+            if action in ("stop", "start"):
+                item["service"] = _text(step.get("service"))
+        elif action == "lb":
+            item = {"action": action, "balancer": _text(step.get("balancer")),
+                    "from": picked(step.get("from_servers")), "to": picked(step.get("to_servers"))}
+        elif action == "failover":
+            item = {"action": action, "from": picked(step.get("old_primary")), "to": picked(step.get("new_primary"))}
+        else:  # described in words
+            item = {"action": action, "details": _text(step.get(STEP_TEXT.get(action, "details")))}
+        item["note"] = _text(step.get("note"))
+        skipping.append(item)
 
     links = [
         {"to": _text(row.get("system")), "protocol": row.get("protocol", "")}
         for row in _rows(answers.get("depends_on"))
     ]
-    dr_site = _dr_site(answers)
+    dr_sites = _dr_sites(answers)
     sites = {s["site"] for s in servers} | {s["site"] for s in segments}
-    sites |= {x for x in (_text(answers.get("primary_site")), dr_site) if x}
+    sites |= {x for x in (_text(answers.get("primary_site")), *dr_sites) if x}
     sites |= {site for _block, site in _site_blocks(answers) if site}
     return {
         "system": _text(answers.get("system_name")),
         "servers": servers,
         "segments": segments,
         "sites": sorted(sites),
-        "dr_site": dr_site,
+        "dr_site": dr_sites[0] if dr_sites else "",  # the first DR site, for readers of older models
+        "dr_sites": dr_sites,
         "links": links,
         "connections": connections,
         "skipping": skipping,

@@ -62,8 +62,8 @@ test("the model: standby servers are off, steps name servers by key", () => {
   const m = normalize(GOOD);
   assert.deepEqual(m.servers.filter((s) => s.off).map((s) => s.key), ["core-1 (Sapir)"]);
   assert.deepEqual(m.skipping, [
-    { action: "off", server: "core-1 (Ofek)", note: "stop the service first" },
-    { action: "on", server: "core-1 (Sapir)", note: "" },
+    { action: "off", servers: ["core-1 (Ofek)"], note: "stop the service first" },
+    { action: "on", servers: ["core-1 (Sapir)"], note: "" },
   ]);
   const a = copy();
   a.skipping.push({ action: ON, server: "old-1 (Ofek)" }); // a server that is gone
