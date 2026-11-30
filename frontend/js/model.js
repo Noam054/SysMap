@@ -36,8 +36,10 @@ function same(a, b) {
 }
 
 // [answers of one site, site name]: the top level is the primary site, then each "Add site" block (v3).
+// v6: every site is an "Add site" block ("sites"); the primary site is only picked at the end.
 function siteBlocks(answers) {
-  return [[answers, text(answers.primary_site)], ...rows(answers.other_sites).map((b) => [b, text(b.site)])];
+  return [[answers, text(answers.primary_site)],
+    ...[...rows(answers.other_sites), ...rows(answers.sites)].map((b) => [b, text(b.site)])];
 }
 
 // " 14.151.0.0 / 24 " -> "14.151.0.0/24" (tidied); text that is not a valid subnet is kept as typed.
@@ -48,8 +50,33 @@ export function subnet(value) {
 
 function drSite(answers) {
   if ("has_dr" in answers) return answers.has_dr ? text(answers.dr_site) : ""; // v1: yes/no, then typed in
-  const dr = text(answers.dr_site); // v2 and later: a dropdown that starts with "No DR site"
+  const dr = text(answers.dr_site); // v2 to v5: a dropdown that starts with "No DR site"
   return dr === NO_DR ? "" : dr;
+}
+
+// Every DR site. v6: every site that is not the primary one acts as a DR site (none until the primary site
+// is picked). Older versions have at most one.
+function drSites(answers) {
+  if ("sites" in answers) {
+    const primary = text(answers.primary_site);
+    return primary ? [...new Set(rows(answers.sites).map((b) => text(b.site)).filter((s) => s && s !== primary))] : [];
+  }
+  const dr = drSite(answers);
+  return dr ? [dr] : [];
+}
+
+// A skipping step's action, from words of the chosen option (v5: "Turn off a server" / "Turn on a server";
+// v6 adds the rest). The first match wins. Same list in backend/app/core/normalize.py.
+const STEP_ACTIONS = [
+  ["turn on", "on"], ["turn off", "off"], ["stop", "stop"], ["start", "start"], ["load balancer", "lb"],
+  ["vip", "lb"], ["dns", "dns"], ["failover", "failover"], ["queue", "queues"], ["check", "check"],
+  ["verify", "check"], ["notify", "notify"],
+];
+// The answer that describes a step in words, for the actions that are not "details".
+const STEP_TEXT = { check: "check", notify: "notify" };
+function stepAction(value) {
+  const t = text(value).toLowerCase();
+  return (STEP_ACTIONS.find(([word]) => t.includes(word)) || [null, "other"])[1];
 }
 
 // How a server or segment is named in connections and in the model: "DB (Sapir)". Two sites may both have a
@@ -103,19 +130,33 @@ export function normalize(answers) {
     }
   }
 
-  // v5: the steps that move the system to another site, each turning one server off or on.
+  // v5: the steps that move the system to another site. v5 steps turn one server off or on; v6 steps may pick
+  // several servers, stop or start a service, switch a load balancer, fail a database over, or be described in words.
   const serverKeys = new Set(servers.map((s) => s.key));
+  const picked = (value) => names(value).map((n) => end(n, "")).filter((k) => serverKeys.has(k)); // gone servers are dropped
   const skipping = [];
   for (const step of rows(answers.skipping)) {
-    const key = end(text(step.server), "");
-    if (!serverKeys.has(key)) continue; // a server that no longer exists is dropped
-    const action = text(step.action).toLowerCase().startsWith("turn on") ? "on" : "off";
-    skipping.push({ action, server: key, note: text(step.note) });
+    const action = stepAction(step.action);
+    let item;
+    if (["off", "on", "stop", "start"].includes(action)) {
+      const chosen = picked("servers" in step ? step.servers : step.server);
+      if (!chosen.length) continue; // every server it named is gone
+      item = { action, servers: chosen };
+      if (action === "stop" || action === "start") item.service = text(step.service);
+    } else if (action === "lb") {
+      item = { action, balancer: text(step.balancer), from: picked(step.from_servers), to: picked(step.to_servers) };
+    } else if (action === "failover") {
+      item = { action, from: picked(step.old_primary), to: picked(step.new_primary) };
+    } else { // described in words
+      item = { action, details: text(step[STEP_TEXT[action] || "details"]) };
+    }
+    item.note = text(step.note);
+    skipping.push(item);
   }
 
-  const dr = drSite(answers);
+  const drs = drSites(answers);
   const sites = new Set([...servers.map((s) => s.site), ...segments.map((s) => s.site)]);
-  for (const extra of [text(answers.primary_site), dr, ...siteBlocks(answers).map(([, s]) => s)]) if (extra) sites.add(extra);
+  for (const extra of [text(answers.primary_site), ...drs, ...siteBlocks(answers).map(([, s]) => s)]) if (extra) sites.add(extra);
 
   const links = rows(answers.depends_on)
     .filter((row) => text(row.system))
@@ -126,7 +167,8 @@ export function normalize(answers) {
     servers,
     segments,
     sites: [...sites].sort(),
-    dr_site: dr,
+    dr_site: drs[0] || "", // the first DR site, for readers of older models
+    dr_sites: drs,
     links,
     connections: result,
     skipping,

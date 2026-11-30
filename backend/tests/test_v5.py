@@ -70,8 +70,8 @@ class V5Tests(unittest.TestCase):
         m = normalize(GOOD)
         self.assertEqual([s["key"] for s in m["servers"] if s.get("off")], ["core-1 (Sapir)"])
         self.assertEqual(m["skipping"], [
-            {"action": "off", "server": "core-1 (Ofek)", "note": "stop the service first"},
-            {"action": "on", "server": "core-1 (Sapir)", "note": ""},
+            {"action": "off", "servers": ["core-1 (Ofek)"], "note": "stop the service first"},
+            {"action": "on", "servers": ["core-1 (Sapir)"], "note": ""},
         ])
         # every connection stays in the model, also the one to the server that is off
         self.assertEqual([(c["from"], c["to"]) for c in m["connections"]],

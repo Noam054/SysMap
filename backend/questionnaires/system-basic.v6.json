@@ -1,0 +1,410 @@
+{
+  "id": "system-basic",
+  "version": 6,
+  "title": "Basic system information",
+  "questions": [
+    {
+      "id": "system_name",
+      "type": "text",
+      "label": "What is the name of your system?",
+      "required": true
+    },
+    {
+      "id": "sites",
+      "type": "list",
+      "label": "Sites",
+      "row_label": "Site",
+      "required": true,
+      "start_empty": true,
+      "collapsible": false,
+      "add_label": "Add site",
+      "help": "Add a block for every site your system has servers in, with its segments and servers.",
+      "item": [
+        {
+          "id": "site",
+          "type": "choice",
+          "label": "Which site?",
+          "required": true,
+          "options": [
+            "Ofek",
+            "Sapir",
+            "Mazpen"
+          ],
+          "exclude": [
+            "/sites.site"
+          ]
+        },
+        {
+          "id": "segments",
+          "type": "list",
+          "label": "Network segments in this site",
+          "row_label": "Segment",
+          "help": "Add each network segment (subnet) of your system. Servers are placed in these segments.",
+          "item": [
+            {
+              "id": "name",
+              "type": "text",
+              "label": "Segment name",
+              "required": true,
+              "placeholder": "e.g. DMZ",
+              "help": "Segment names must be different within a site.",
+              "distinct": true
+            },
+            {
+              "id": "subnet",
+              "type": "text",
+              "label": "Subnet",
+              "required": true,
+              "format": "cidr",
+              "placeholder": "e.g. 14.151.0.0/24"
+            }
+          ],
+          "collapsible": false,
+          "start_empty": true
+        },
+        {
+          "id": "servers",
+          "type": "list",
+          "label": "Servers in this site",
+          "row_label": "Server",
+          "help": "Add each server of this site, in one of its segments.",
+          "item": [
+            {
+              "id": "name",
+              "type": "text",
+              "label": "Server name",
+              "required": true,
+              "help": "Server names must be different within a site, and different from the site's segment names. Another site may have a server with the same name.",
+              "distinct": true,
+              "not_in": [
+                "segments.name"
+              ]
+            },
+            {
+              "id": "role",
+              "type": "choice",
+              "label": "Role",
+              "options": [
+                "web",
+                "app",
+                "database",
+                "storage",
+                "other"
+              ]
+            },
+            {
+              "id": "os",
+              "type": "choice",
+              "label": "Operating system",
+              "options": [
+                "Windows",
+                "Linux"
+              ]
+            },
+            {
+              "id": "segment",
+              "type": "choice",
+              "label": "Network segment",
+              "options_from": "segments.name",
+              "help": "One of the segments above (add a segment first to choose one)."
+            },
+            {
+              "id": "standby",
+              "type": "boolean",
+              "label": "Is this server turned off right now (standby, used only after skipping)?",
+              "help": "It is drawn grey, and so is the communication that only it uses, until a skipping step turns it on."
+            }
+          ],
+          "duplicate": true,
+          "copy_from_site": true,
+          "collapsible": false,
+          "start_empty": true
+        }
+      ]
+    },
+    {
+      "id": "connections",
+      "type": "list",
+      "label": "Connections (port openings) between segments",
+      "row_label": "Connection",
+      "start_empty": true,
+      "collapsible": false,
+      "help": "Every port opening between segments, in any site, also to servers that are turned off right now (they are drawn grey).",
+      "item": [
+        {
+          "id": "from",
+          "type": "choice",
+          "label": "From segments",
+          "required": true,
+          "multiple": true,
+          "options_from": [
+            {
+              "path": "/sites.segments.name",
+              "label": "{value} ({site})"
+            }
+          ],
+          "help": "Pick one or more."
+        },
+        {
+          "id": "to",
+          "type": "choice",
+          "label": "To segments",
+          "required": true,
+          "multiple": true,
+          "differs_from": "from",
+          "options_from": [
+            {
+              "path": "/sites.segments.name",
+              "label": "{value} ({site})"
+            }
+          ],
+          "options": [
+            "All endpoints"
+          ],
+          "help": "Pick one or more (segments picked in From are not offered)."
+        },
+        {
+          "id": "direction",
+          "type": "choice",
+          "label": "Who opens the connection?",
+          "required": true,
+          "options": [
+            "Outgoing (\"From\" opens it)",
+            "Incoming (\"To\" opens it)",
+            "Both directions"
+          ]
+        },
+        {
+          "id": "protocol",
+          "type": "text",
+          "label": "Protocol",
+          "required": true,
+          "placeholder": "e.g. HTTPS"
+        },
+        {
+          "id": "ports",
+          "type": "text",
+          "label": "Port numbers",
+          "required": true,
+          "placeholder": "e.g. 443, 8443",
+          "help": "Separate several ports with commas."
+        }
+      ]
+    },
+    {
+      "id": "skipping",
+      "type": "list",
+      "label": "Skipping process: the steps to move the system to another site",
+      "row_label": "Step",
+      "start_empty": true,
+      "add_label": "Add step",
+      "create_label": "Create skipping process",
+      "help": "Each step is one action, in order: turning servers off or on, stopping or starting a service, switching a load balancer or VIP, a database failover, a DNS change, switching message queues, a check, telling people, or anything else. For servers, services, load balancers and failovers, the diagram works out what changes, and \"Play skipping\" shows it.",
+      "item": [
+        {
+          "id": "action",
+          "type": "choice",
+          "label": "What happens in this step?",
+          "required": true,
+          "options": [
+            "Turn off servers",
+            "Turn on servers",
+            "Stop a service",
+            "Start a service",
+            "Switch a load balancer / VIP",
+            "Change a DNS record",
+            "Database failover",
+            "Switch message queues",
+            "Check / verify",
+            "Notify users or teams",
+            "Other"
+          ]
+        },
+        {
+          "id": "servers",
+          "type": "choice",
+          "label": "Which servers?",
+          "required": true,
+          "multiple": true,
+          "options_from": [
+            {
+              "path": "/sites.servers.name",
+              "label": "{value} ({site})"
+            }
+          ],
+          "help": "Pick one or more. Each server shows its site in brackets.",
+          "show_if": {
+            "question": "action",
+            "in": [
+              "Turn off servers",
+              "Turn on servers",
+              "Stop a service",
+              "Start a service"
+            ]
+          }
+        },
+        {
+          "id": "service",
+          "type": "text",
+          "label": "Which service?",
+          "required": true,
+          "placeholder": "e.g. Core service",
+          "show_if": {
+            "question": "action",
+            "in": [
+              "Stop a service",
+              "Start a service"
+            ]
+          }
+        },
+        {
+          "id": "balancer",
+          "type": "text",
+          "label": "Which load balancer or VIP?",
+          "required": true,
+          "placeholder": "e.g. core-vip",
+          "show_if": {
+            "question": "action",
+            "in": [
+              "Switch a load balancer / VIP"
+            ]
+          }
+        },
+        {
+          "id": "from_servers",
+          "type": "choice",
+          "label": "Traffic moves away from",
+          "required": true,
+          "multiple": true,
+          "options_from": [
+            {
+              "path": "/sites.servers.name",
+              "label": "{value} ({site})"
+            }
+          ],
+          "help": "Pick one or more.",
+          "show_if": {
+            "question": "action",
+            "in": [
+              "Switch a load balancer / VIP"
+            ]
+          }
+        },
+        {
+          "id": "to_servers",
+          "type": "choice",
+          "label": "Traffic moves to",
+          "required": true,
+          "multiple": true,
+          "differs_from": "from_servers",
+          "options_from": [
+            {
+              "path": "/sites.servers.name",
+              "label": "{value} ({site})"
+            }
+          ],
+          "help": "Pick one or more.",
+          "show_if": {
+            "question": "action",
+            "in": [
+              "Switch a load balancer / VIP"
+            ]
+          }
+        },
+        {
+          "id": "old_primary",
+          "type": "choice",
+          "label": "Database server that stops being primary",
+          "required": true,
+          "options_from": [
+            {
+              "path": "/sites.servers.name",
+              "label": "{value} ({site})"
+            }
+          ],
+          "show_if": {
+            "question": "action",
+            "in": [
+              "Database failover"
+            ]
+          }
+        },
+        {
+          "id": "new_primary",
+          "type": "choice",
+          "label": "Database server that becomes primary",
+          "required": true,
+          "differs_from": "old_primary",
+          "options_from": [
+            {
+              "path": "/sites.servers.name",
+              "label": "{value} ({site})"
+            }
+          ],
+          "show_if": {
+            "question": "action",
+            "in": [
+              "Database failover"
+            ]
+          }
+        },
+        {
+          "id": "details",
+          "type": "text",
+          "label": "What changes?",
+          "required": true,
+          "placeholder": "e.g. core.corp → 10.2.1.10",
+          "show_if": {
+            "question": "action",
+            "in": [
+              "Change a DNS record",
+              "Switch message queues",
+              "Other"
+            ]
+          }
+        },
+        {
+          "id": "check",
+          "type": "text",
+          "label": "What is checked?",
+          "required": true,
+          "placeholder": "e.g. log in to the app and open a report",
+          "show_if": {
+            "question": "action",
+            "in": [
+              "Check / verify"
+            ]
+          }
+        },
+        {
+          "id": "notify",
+          "type": "text",
+          "label": "Who is told, and what?",
+          "required": true,
+          "placeholder": "e.g. help desk: the system moves to Sapir at 20:00",
+          "show_if": {
+            "question": "action",
+            "in": [
+              "Notify users or teams"
+            ]
+          }
+        },
+        {
+          "id": "note",
+          "type": "text",
+          "label": "Note (optional)",
+          "placeholder": "e.g. stop the core service first",
+          "help": "Shown next to this step in the skipping summary."
+        }
+      ],
+      "collapsible": false
+    },
+    {
+      "id": "primary_site",
+      "type": "choice",
+      "label": "Which site is your system's primary site?",
+      "required": true,
+      "options_from": "/sites.site"
+    }
+  ]
+}

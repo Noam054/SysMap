@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { ROLES, layout, renderSvg, roleColor, skippingFrames } from "./diagram.js";
+import { ROLES, STEP_NAMES, drSitesOf, stepWhat, layout, renderSvg, roleColor, skippingFrames } from "./diagram.js";
 import { confirmDialog, messageDialog } from "./dialog.js";
 import { el } from "./dom.js";
 import { renderForm } from "./form-ui.js";
@@ -85,7 +85,7 @@ async function pageFill(id) {
     },
   });
   return [
-    el("h1", {}, definition.title),
+    el("div", { class: "page-head" }, el("h1", {}, definition.title), form.helpButton),
     el("div", { class: "fill-layout" }, el("div", { class: "fill-form" }, form), preview.node),
   ];
 }
@@ -109,7 +109,7 @@ async function pageEdit(name) {
   });
   return [
     el("a", { class: "back", href: systemHref(name) }, `← Back to ${name}`),
-    el("h1", {}, `Edit “${name}”`),
+    el("div", { class: "page-head" }, el("h1", {}, `Edit “${name}”`), form.helpButton),
     latest && latest.version > definition.version
       ? el("p", { class: "banner info" },
         `These answers were given with version ${definition.version} of “${definition.title}”, so they are edited in that version. ` +
@@ -204,7 +204,7 @@ async function pageDiagram() {
           el("a", { href: systemHref(m.system) },
             el("span", { class: "system-name" }, m.system),
             el("span", { class: "system-meta" },
-              (m.sites || []).length ? (m.sites || []).map((x) => (x === m.dr_site ? `${x} (DR)` : x)).join(" · ") : "No sites",
+              (m.sites || []).length ? (m.sites || []).map((x) => (drSitesOf(m).includes(x) ? `${x} (DR)` : x)).join(" · ") : "No sites",
               " — ",
               segs ? `${count(segs, "segment", "segments")}, ` : "",
               count(servers, "server", "servers"),
@@ -283,12 +283,12 @@ async function pageSystem(name) {
   const player = steps.length ? skippingPlayer(model, canvas) : null;
   const stepsTable = steps.length
     ? el("table", { class: "connections" },
-        el("thead", {}, el("tr", {}, ["Step", "Action", "Server", "Note"].map((h) => el("th", {}, h)))),
+        el("thead", {}, el("tr", {}, ["Step", "Action", "What", "Note"].map((h) => el("th", {}, h)))),
         el("tbody", {}, steps.map((st, i) =>
           el("tr", {},
             el("td", {}, String(i + 1)),
-            el("td", {}, st.action === "on" ? "Turn on" : "Turn off"),
-            el("td", {}, st.server),
+            el("td", {}, STEP_NAMES[st.action] || STEP_NAMES.other),
+            el("td", {}, stepWhat(st) || "—"),
             el("td", {}, st.note || "—")))))
     : null;
 
@@ -328,14 +328,21 @@ function skippingPlayer(model, canvas) {
   const show = (frame, animate) => {
     const svg = canvas.querySelector("svg");
     if (!svg) return;
-    svg.querySelectorAll(".srv").forEach((g) => g.classList.toggle("off", frame.offServers.has(g.dataset.key)));
+    svg.querySelectorAll(".srv").forEach((g) => {
+      g.classList.toggle("off", frame.offServers.has(g.dataset.key));
+      g.classList.toggle("stopped", frame.stoppedServers.has(g.dataset.key));
+      g.classList.toggle("drained", frame.drainedServers.has(g.dataset.key));
+      g.classList.toggle("pdb", frame.primaryDb.has(g.dataset.key));
+    });
     svg.querySelectorAll(".seg").forEach((g) => g.classList.toggle("idle", frame.idleSegments.has(g.dataset.seg)));
     svg.querySelectorAll("[data-conn]").forEach((g) => g.classList.toggle("idle", frame.idleConnections.has(Number(g.dataset.conn))));
     if (!animate) return;
-    // The server of the step pulses; communication that starts is drawn in along its line.
+    // The servers of the step pulse; communication that starts is drawn in along its line.
     svg.querySelectorAll(".srv.pulse").forEach((g) => g.classList.remove("pulse"));
-    const srv = [...svg.querySelectorAll(".srv")].find((g) => g.dataset.key === frame.server);
-    if (srv) { void srv.getBBox(); srv.classList.add("pulse"); }
+    for (const srv of [...svg.querySelectorAll(".srv")].filter((g) => frame.touched.includes(g.dataset.key))) {
+      void srv.getBBox();
+      srv.classList.add("pulse");
+    }
     for (const i of frame.started) {
       svg.querySelectorAll(`.conn[data-conn="${i}"] path`).forEach((path) => {
         const len = path.getTotalLength();
@@ -388,7 +395,7 @@ function skippingSummary(model, frames) {
     : null;
   return el("div", { class: "skip-summary" },
     el("ol", {}, (model.skipping || []).map((st) =>
-      el("li", {}, el("span", { class: `skip-action ${st.action}` }, st.action === "on" ? "Turn on" : "Turn off"), " ", st.server,
+      el("li", {}, el("span", { class: `skip-action ${st.action}` }, STEP_NAMES[st.action] || STEP_NAMES.other), " ", stepWhat(st),
         st.note ? el("span", { class: "muted" }, ` – ${st.note}`) : null))),
     group("Communication that stops", stops, "stops"),
     group("Communication that starts", starts, "starts"),

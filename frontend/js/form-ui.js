@@ -7,6 +7,35 @@ const SITE_LABEL = "{site|primary_site}";
 
 // onChange(answers), optional: called after every change with the answers as they would be sent.
 // initial, optional: answers to start from (to edit answers saved earlier).
+// The "?" button at the top of the page: on hover (or focus) a small window says what each button does.
+// The texts of a questionnaire's "+ Add …" buttons come from its lists' help (or label).
+export function helpButton(definition, submitLabel = "Save answers") {
+  const entries = new Map(); // button text -> what it does (each button once)
+  const add = (button, text) => { if (!entries.has(button)) entries.set(button, text); };
+  const walk = (questions) => {
+    for (const q of questions) {
+      if (q.type !== "list") continue;
+      const label = q.row_label || "Item";
+      if (q.create_label) add(`+ ${q.create_label}`, q.help || q.label);
+      add(`+ ${q.add_label || `Add ${label.toLowerCase()}`}`, q.help || q.label);
+      walk(q.item);
+    }
+  };
+  walk(definition.questions);
+  const walkFlags = (questions, flag) => questions.some((q) => q.type === "list" && (q[flag] || walkFlags(q.item, flag)));
+  if (walkFlags(definition.questions, "duplicate")) add("Duplicate", "Adds a copy of the row (e.g. a server) in the same site, with the next free name, to change before adding it.");
+  if (walkFlags(definition.questions, "copy_from_site")) add("Copy from another site…", "Pulls a row you already described in another site into this site.");
+  add("Remove", "Removes that row.");
+  add("▾ / ▸", "Minimizes or opens one block.");
+  add("Minimize all / Open all", "Minimizes or opens every block at once.");
+  add(submitLabel, "Checks the answers and saves them. Nothing is saved before.");
+  return el("span", { class: "help-tip" },
+    el("button", { type: "button", class: "help-btn", "aria-label": "What the buttons do", "aria-describedby": "help-pop" }, "?"),
+    el("div", { class: "help-pop", id: "help-pop", role: "tooltip" },
+      el("strong", {}, "The buttons"),
+      el("dl", {}, [...entries].flatMap(([b, t]) => [el("dt", {}, b), el("dd", {}, t)]))));
+}
+
 export function renderForm(definition, { onSubmit, onChange, submitLabel = "Save answers", initial = null }) {
   const state = initial ? structuredClone(initial) : {}; // the answers being typed
   const watchers = []; // fields that can show/hide depending on other answers
@@ -26,11 +55,11 @@ export function renderForm(definition, { onSubmit, onChange, submitLabel = "Save
   // Rebuild the options of "options_from" choices, keeping the current answer selected.
   const refreshChoices = () => {
     for (let i = dynamicChoices.length - 1; i >= 0; i--) {
-      const { select, question, rowState, owners } = dynamicChoices[i];
-      if (gone(dynamicChoices[i], select)) {
-        dynamicChoices.splice(i, 1); // belongs to a removed row
-        continue;
-      }
+      if (gone(dynamicChoices[i], dynamicChoices[i].select)) dynamicChoices.splice(i, 1); // belongs to a removed row
+    }
+    // In form order: a choice may exclude an earlier one's answer (DR sites leave out the primary site), and
+    // that answer may only just have been set (a dropdown starts on its first option).
+    for (const { select, question, rowState, owners } of dynamicChoices) {
       (question.multiple ? fillMulti : fillChoice)(select, question, rowState, owners);
     }
   };
@@ -109,12 +138,13 @@ export function renderForm(definition, { onSubmit, onChange, submitLabel = "Save
     const isList = q.type === "list";
 
     const labelText = [q.label, q.required ? el("span", { class: "req", title: "Required" }, " *") : null];
-    const help = q.help && (!path || isList) ? el("p", { class: "help" }, q.help) : null;
+    // A list's help is not written around its buttons: the "?" window at the top of the page explains them.
+    const help = q.help && !path && !isList ? el("p", { class: "help" }, q.help) : null;
     let node;
     if (isList && q.collapsible === false) {
-      // A list that is not a section of its own (e.g. other sites): its rows, then its "+ Add" button.
+      // A list that is not a section of its own (e.g. sites): only its rows and its "+ Add" button.
       node = el("div", { class: "field field-list plain-list", "data-path": fieldPath },
-        help, buildControl(q, rowState, fieldPath, id, owners),
+        buildControl(q, rowState, fieldPath, id, owners),
         el("p", { class: "field-error", role: "alert", hidden: true }));
     } else if (isList) {
       // A list is a section the user can minimize: its header stays, its rows and help are hidden.
@@ -124,12 +154,13 @@ export function renderForm(definition, { onSubmit, onChange, submitLabel = "Save
         else collapsedLists.delete(fieldPath);
         node.classList.toggle("collapsed", on);
       });
-      node = el("div", { class: "field field-list", "data-path": fieldPath },
+      node = el("div", { class: "field field-list foldable", "data-path": fieldPath },
         el("div", { class: "label section-head" }, toggle, el("span", {}, labelText)),
         body,
         el("p", { class: "field-error", role: "alert", hidden: true }));
       node.classList.toggle("collapsed", collapsedLists.has(fieldPath));
       node.expand = () => { collapsedLists.delete(fieldPath); node.classList.remove("collapsed"); toggle.sync(); };
+      node.collapse = () => { collapsedLists.add(fieldPath); node.classList.add("collapsed"); toggle.sync(); };
     } else {
       node = el("div", { class: `field field-${q.type}`, "data-path": fieldPath },
         // Inside a row the help text is a tooltip on the label, to keep the rows short.
@@ -252,9 +283,9 @@ export function renderForm(definition, { onSubmit, onChange, submitLabel = "Save
 
     const draw = () => {
       box.replaceChildren(
-        ...(rows.length ? [] : [el("p", { class: "muted none" }, `No ${label.toLowerCase()} added.`)]),
+        ...(rows.length || q.collapsible === false ? [] : [el("p", { class: "muted none" }, `No ${label.toLowerCase()} added.`)]),
         ...rows.map((row, i) => {
-          const card = el("div", { class: "row-card" });
+          const card = el("div", { class: "row-card foldable" });
           const setCollapsed = (on) => {
             if (on) collapsed.set(row, true);
             else collapsed.delete(row);
@@ -262,6 +293,7 @@ export function renderForm(definition, { onSubmit, onChange, submitLabel = "Save
           };
           const toggle = collapseButton(() => collapsed.has(row), setCollapsed);
           card.expand = () => { setCollapsed(false); toggle.sync(); };
+          card.collapse = () => { setCollapsed(true); toggle.sync(); };
           const title = el("span", { class: "row-name" }, rowName(q.item, row));
           liveTexts.push({ node: title, compute: () => rowName(q.item, row) });
           const where = el("span", { class: "row-site" }, siteNote(row));
@@ -289,12 +321,17 @@ export function renderForm(definition, { onSubmit, onChange, submitLabel = "Save
     // This list as a place to add rows to (see siteTargets).
     const here = () => siteTargets(q).find((t) => t.rows === rows) || { rows, frames: owners, path: fieldPath, label: siteNote({}) };
 
+    // "create_label": the button's text while the list is empty (e.g. "Create skipping process"), then "+ Add step".
+    const addText = () => `+ ${(!rows.length && q.create_label) || q.add_label || `Add ${label.toLowerCase()}`}`;
+    const addButton = el("button", {
+      type: "button", class: "btn small add-btn",
+      onclick: () => { rows.push({}); draw(); refreshVisibility(); },
+    }, addText());
+    liveTexts.push({ node: addButton, compute: addText });
+
     return el("div", { class: "list-buttons" },
       box,
-      el("button", {
-        type: "button", class: "btn small add-btn",
-        onclick: () => { rows.push({}); draw(); refreshVisibility(); },
-      }, `+ ${q.add_label || `Add ${label.toLowerCase()}`}`),
+      addButton,
       q.copy_from_site
         ? el("button", {
           type: "button", class: "btn small ghost",
@@ -491,13 +528,18 @@ export function renderForm(definition, { onSubmit, onChange, submitLabel = "Save
     for (let n = node; n && n !== form; n = n.parentElement) if (n.expand && n.classList.contains("collapsed")) n.expand();
   }
 
-  // Minimize or open everything at once.
-  const setAll = (on) => {
-    form.querySelectorAll(".field-list, .row-card").forEach((n) => {
-      const own = n.querySelector(":scope > .section-head > .collapse-toggle, :scope > .row-head > .collapse-toggle");
-      if (on && own && !n.classList.contains("collapsed")) own.click();
-      if (!on && n.classList.contains("collapsed")) n.expand();
-    });
+  // Minimize or open everything at once, with one button: "Minimize all" while anything is open.
+  const foldables = () => [...form.querySelectorAll(".foldable")];
+  const anyOpen = () => foldables().some((n) => !n.classList.contains("collapsed"));
+  const syncAllButton = () => {
+    const none = !foldables().length; // nothing to minimize yet: "Minimize all", greyed out
+    allButton.textContent = anyOpen() || none ? "Minimize all" : "Open all";
+    allButton.disabled = none;
+  };
+  const toggleAll = () => {
+    const close = anyOpen();
+    foldables().forEach((n) => (close ? n.collapse : n.expand)());
+    syncAllButton();
   };
 
   // ---- form shell: summary, submit, error display ----
@@ -511,11 +553,14 @@ export function renderForm(definition, { onSubmit, onChange, submitLabel = "Save
 
   const summary = el("div", { class: "banner error", role: "alert", hidden: true });
   const submitButton = el("button", { type: "submit", class: "btn" }, submitLabel);
-  const toolbar = el("div", { class: "form-tools" },
-    el("button", { type: "button", class: "btn ghost small", onclick: () => setAll(true) }, "Minimize all"),
-    el("button", { type: "button", class: "btn ghost small", onclick: () => setAll(false) }, "Open all"));
+  const allButton = el("button", { type: "button", class: "btn ghost small", onclick: toggleAll }, "Minimize all");
+  const toolbar = el("div", { class: "form-tools" }, allButton);
   const form = el("form", { novalidate: true, class: "questionnaire" }, toolbar, summary, buildQuestions(definition.questions, state, ""),
     el("div", { class: "actions" }, submitButton));
+  // Any click may open, close, add or remove a block: keep the button's word right.
+  form.addEventListener("click", () => setTimeout(syncAllButton));
+  syncAllButton();
+  form.helpButton = helpButton(definition, submitLabel);
 
   const clearErrors = () => {
     summary.hidden = true;
