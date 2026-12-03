@@ -94,7 +94,7 @@ test("one system per picture: no system name inside; endpoints are one zone acro
   assert.ok(e.x === 0 && e.x + e.w === L.width && e.y + e.h === L.height, "the zone reaches the sides and the bottom");
   assert.ok(!layout([{ ...MODEL, connections: MODEL.connections.filter((c) => c.to !== ENDPOINTS) }], ONE).endpoints,
     "no zone when nothing connects to the endpoints");
-  assert.ok(svg.includes('fill="#ffffff"/>'), "white background by default (downloads)");
+  assert.ok(svg.includes(`<rect width="${L.width}" height="${L.height}" fill="#f8fafc"/>`), "the drafting-surface background by default (downloads)");
   assert.ok(!renderSvg([MODEL], { ...ONE, background: false }).includes('<rect width='), "see-through for the dotted canvas");
   assert.ok(!svg.includes("ePO"), "system name not drawn anywhere (server names are lowercase epo-…)");
   assert.ok(!svg.includes(">Auth<"), "other systems not drawn");

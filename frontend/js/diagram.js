@@ -15,11 +15,11 @@
 //   the picture, with PCs in it. A connection with all endpoints is a line down to that zone.
 
 const ROLE_COLORS = {
-  web: "#2f7dd1",
-  app: "#2a9d6f",
-  database: "#c9772b",
-  storage: "#8a5fc7",
-  other: "#7a8594",
+  web: "#2563eb",
+  app: "#0f8a6a",
+  database: "#d9650b",
+  storage: "#7c4dcc",
+  other: "#64748b",
 };
 export const ROLES = Object.keys(ROLE_COLORS);
 export const roleColor = (role) => ROLE_COLORS[role] || ROLE_COLORS.other;
@@ -27,22 +27,36 @@ export const roleColor = (role) => ROLE_COLORS[role] || ROLE_COLORS.other;
 // The special "server" for traffic to or from all endpoints. Same text in backend/app/core/normalize.py.
 export const ENDPOINTS = "All endpoints";
 
+const MONO = "ui-monospace, Menlo, Consolas, monospace";
+// Soft Slate, light-leaning (see .claude/skills/architecture-quiz-ui): the same picture in the app and in downloaded
+// files. Colors stay written into the SVG, so a downloaded file looks the same everywhere.
 const C = {
-  conn: "#0f766e",
-  endFill: "#eef7f5",
-  endLine: "#8fcabf",
-  endText: "#0b4f49",
-  text: "#1c2733",
-  muted: "#5d6b7b",
-  siteFill: "#f4f7fb",
-  siteLine: "#aebdd1",
-  siteText: "#1f3a5f",
-  segBody: "#edf3fd",
-  segLine: "#9db5e2",
-  segText: "#1e3a7a",
-  segSubnet: "#2f5bb5",
-  dr: "#b45309",
-  drBg: "#fdecd3",
+  bg: "#f8fafc",        // the drafting surface: canvas and download background, lighter than the page
+  field: "#ffffff",     // pills: subnets, protocol/port labels
+  conn: "#0369a1",      // the accent: connections in use, their arrows and labels
+  connPill: "#8dbcd9",  // a label pill's border
+  idle: "#94a3b8",      // connections not in use
+  link: "#475569",      // lines to other systems
+  endFill: "#e6eff6",   // the pill of a line to all endpoints
+  endTint: "#0369a1",   // the endpoints band: the accent, barely visible
+  endLine: "#8dbcd9",
+  text: "#0f172a",
+  muted: "#334155",
+  halo: "#f8fafc",      // the outline that keeps text readable over lines
+  ink: "#f8fafc",       // details drawn on a server icon
+  siteFill: "#eef2f7",
+  siteLine: "#94a3b8",
+  siteText: "#0f172a",
+  segText: "#0f172a",
+  segSubnet: "#334155",
+  pc: "#64748b",
+  pcScreen: "#cbd5e1",
+  tagOff: "#475569",
+  tagText: "#f8fafc",
+  pdb: "#b45309",
+  dr: "#92400e",
+  drBg: "#fbebd3",
+  sysFill: "#dce4ee",
 };
 
 const G = {
@@ -510,17 +524,17 @@ function serverIcon(cx, top, role) {
   if (role === "database") {
     const w = 36, h = 42, x = cx - w / 2, ry = 6;
     return `<path d="M ${x} ${top + ry} V ${top + h - ry} A ${w / 2} ${ry} 0 0 0 ${x + w} ${top + h - ry} V ${top + ry}" fill="${col}"/>` +
-      `<ellipse cx="${cx}" cy="${top + ry}" rx="${w / 2}" ry="${ry}" fill="${col}" stroke="#ffffff" stroke-width="1.5"/>` +
-      `<path d="M ${x} ${top + 18} A ${w / 2} ${ry} 0 0 0 ${x + w} ${top + 18} M ${x} ${top + 29} A ${w / 2} ${ry} 0 0 0 ${x + w} ${top + 29}" fill="none" stroke="#ffffff" stroke-opacity="0.7" stroke-width="1.5"/>`;
+      `<ellipse cx="${cx}" cy="${top + ry}" rx="${w / 2}" ry="${ry}" fill="${col}" stroke="${C.ink}" stroke-width="1.5"/>` +
+      `<path d="M ${x} ${top + 18} A ${w / 2} ${ry} 0 0 0 ${x + w} ${top + 18} M ${x} ${top + 29} A ${w / 2} ${ry} 0 0 0 ${x + w} ${top + 29}" fill="none" stroke="${C.ink}" stroke-opacity="0.7" stroke-width="1.5"/>`;
   }
   const w = 32, h = 44, x = cx - w / 2;
   let out = `<rect x="${x}" y="${top}" width="${w}" height="${h}" rx="5" fill="${col}"/>` +
-    `<rect x="${x + 7}" y="${top + 8}" width="${w - 14}" height="3.5" rx="1.5" fill="#ffffff" opacity="0.85"/>` +
-    `<rect x="${x + 7}" y="${top + 15}" width="${w - 14}" height="3.5" rx="1.5" fill="#ffffff" opacity="0.85"/>` +
-    `<circle cx="${cx}" cy="${top + h - 9}" r="2.6" fill="#ffffff" opacity="0.9"/>`;
+    `<rect x="${x + 7}" y="${top + 8}" width="${w - 14}" height="3.5" rx="1.5" fill="${C.ink}" opacity="0.85"/>` +
+    `<rect x="${x + 7}" y="${top + 15}" width="${w - 14}" height="3.5" rx="1.5" fill="${C.ink}" opacity="0.85"/>` +
+    `<circle cx="${cx}" cy="${top + h - 9}" r="2.6" fill="${C.ink}" opacity="0.9"/>`;
   if (role === "web") {
     const gx = x + w, gy = top + h - 6;
-    out += `<circle cx="${gx}" cy="${gy}" r="9" fill="#ffffff"/><circle cx="${gx}" cy="${gy}" r="7.5" fill="none" stroke="${col}" stroke-width="1.5"/>` +
+    out += `<circle cx="${gx}" cy="${gy}" r="9" fill="${C.field}"/><circle cx="${gx}" cy="${gy}" r="7.5" fill="none" stroke="${col}" stroke-width="1.5"/>` +
       `<ellipse cx="${gx}" cy="${gy}" rx="3.2" ry="7.5" fill="none" stroke="${col}" stroke-width="1.2"/>` +
       `<path d="M ${gx - 7.5} ${gy} H ${gx + 7.5}" stroke="${col}" stroke-width="1.2"/>`;
   }
@@ -647,7 +661,7 @@ const STATE_STYLE = `<style>
 .srv.drained:not(.off):not(.stopped) .drain-tag { opacity: 1; }
 .srv.pdb .pdb-tag { opacity: 1; }
 .seg.idle { opacity: .55; filter: grayscale(1); }
-.conn.idle path { stroke: #a9b3bf; stroke-dasharray: 7 6; stroke-width: 1.7; }
+.conn.idle path { stroke: ${C.idle}; stroke-dasharray: 7 6; stroke-width: 1.7; }
 .conn.idle path[marker-end] { marker-end: url(#arrow-idle); }
 .conn.idle path[marker-start] { marker-start: url(#arrow-idle); }
 .conn-label.idle { opacity: .5; filter: grayscale(1); }
@@ -655,12 +669,30 @@ const STATE_STYLE = `<style>
 @keyframes srv-pulse { 50% { transform: scale(1.18); } }
 </style>`;
 
+// Segment fills: sky, green, amber and slate, each with a crisp border of its own hue. Each distinct segment name
+// in a picture takes the next one (in drawing order), so "Core" has the same color in every site and the first
+// four names never share one.
+const SEGMENT_COLORS = [
+  { fill: "#e0f2fe", line: "#7cc4ea" },
+  { fill: "#f0fdf4", line: "#7dd3a8" },
+  { fill: "#fef3c7", line: "#e5c158" },
+  { fill: "#f1f5f9", line: "#94a3b8" },
+];
+export function segmentColorsFor(segments) {
+  const order = new Map();
+  for (const g of segments) {
+    const key = String(g.name || "").trim().toLowerCase();
+    if (!order.has(key)) order.set(key, SEGMENT_COLORS[order.size % SEGMENT_COLORS.length]);
+  }
+  return (name) => order.get(String(name || "").trim().toLowerCase()) || SEGMENT_COLORS[SEGMENT_COLORS.length - 1];
+}
+
 // A desktop PC: a monitor on a stand, centred at cx, its top at top (about 30 high).
 function pcIcon(cx, top) {
-  return `<rect x="${round(cx - 16)}" y="${top}" width="32" height="22" rx="3" fill="#4f6478"/>` +
-    `<rect x="${round(cx - 13)}" y="${top + 3}" width="26" height="15" rx="1.5" fill="#d7e6f2"/>` +
-    `<rect x="${round(cx - 2.5)}" y="${top + 22}" width="5" height="5" fill="#4f6478"/>` +
-    `<rect x="${round(cx - 9)}" y="${top + 27}" width="18" height="3" rx="1.5" fill="#4f6478"/>`;
+  return `<rect x="${round(cx - 16)}" y="${top}" width="32" height="22" rx="3" fill="${C.pc}"/>` +
+    `<rect x="${round(cx - 13)}" y="${top + 3}" width="26" height="15" rx="1.5" fill="${C.pcScreen}"/>` +
+    `<rect x="${round(cx - 2.5)}" y="${top + 22}" width="5" height="5" fill="${C.pc}"/>` +
+    `<rect x="${round(cx - 9)}" y="${top + 27}" width="18" height="3" rx="1.5" fill="${C.pc}"/>`;
 }
 
 // A model's DR sites: "dr_sites" (v6 may have several), or the one "dr_site" of models saved earlier.
@@ -682,29 +714,29 @@ export function renderSvg(models, options = {}) {
   );
   out.push(
     `<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">` +
-      `<path d="M 0 0 L 10 5 L 0 10 z" fill="#3b4a5e"/></marker>` +
+      `<path d="M 0 0 L 10 5 L 0 10 z" fill="${C.link}"/></marker>` +
       `<marker id="arrow-conn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">` +
       `<path d="M 0 0 L 10 5 L 0 10 z" fill="${C.conn}"/></marker>` +
       `<marker id="arrow-zone" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.2" markerHeight="4.2" orient="auto-start-reverse">` +
       `<path d="M 0 0 L 10 5 L 0 10 z" fill="${C.conn}"/></marker>` +
       `<marker id="arrow-idle" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">` +
-      `<path d="M 0 0 L 10 5 L 0 10 z" fill="#a9b3bf"/></marker></defs>`,
+      `<path d="M 0 0 L 10 5 L 0 10 z" fill="${C.idle}"/></marker></defs>`,
   );
   out.push(STATE_STYLE);
-  if (options.background !== false) out.push(`<rect width="${L.width}" height="${L.height}" fill="#ffffff"/>`);
+  if (options.background !== false) out.push(`<rect width="${L.width}" height="${L.height}" fill="${C.bg}"/>`);
 
   // Sites: a soft dashed region, its name in the corner.
   for (const s of L.sites) {
     out.push(
       `<g><title>${escapeXml(`Site: ${s.name}${s.dr ? " (DR site)" : ""}`)}</title>` +
-        `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" rx="28" fill="${C.siteFill}" fill-opacity="0.75" stroke="${C.siteLine}" stroke-width="1.5" stroke-dasharray="9 7"/>` +
-        `<text x="${s.x + 26}" y="${s.y + 26}" font-size="10" font-weight="700" letter-spacing="1.5" fill="#8a9bb2">SITE</text>` +
+        `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" rx="14" fill="${C.siteFill}" fill-opacity="0.75" stroke="${C.siteLine}" stroke-width="1.2" stroke-dasharray="8 6"/>` +
+        `<text x="${s.x + 26}" y="${s.y + 26}" font-size="10" font-weight="700" letter-spacing="1.5" fill="${C.muted}">SITE</text>` +
         `<text x="${s.x + 26}" y="${s.y + 47}" font-size="20" font-weight="700" fill="${C.siteText}">${escapeXml(truncate(s.name, Math.floor((s.w - 90) / 11)))}</text>` +
         (s.dr
           ? `<rect x="${s.x + s.w - 62}" y="${s.y + 30}" width="38" height="20" rx="10" fill="${C.drBg}"/>` +
             `<text x="${s.x + s.w - 43}" y="${s.y + 44}" text-anchor="middle" font-size="11" font-weight="700" fill="${C.dr}">DR</text>`
           : "") +
-        (s.empty ? `<text x="${s.x + s.w / 2}" y="${s.y + G.siteHead + 44}" text-anchor="middle" fill="#7a8594" font-style="italic">nothing described yet</text>` : "") +
+        (s.empty ? `<text x="${s.x + s.w / 2}" y="${s.y + G.siteHead + 44}" text-anchor="middle" fill="${C.muted}" font-style="italic">nothing described yet</text>` : "") +
         `</g>`,
     );
   }
@@ -718,28 +750,30 @@ export function renderSvg(models, options = {}) {
       Array.from({ length: e.pcs - 1 }, (_, i) => pcIcon(e.x + G.endPad + step * (i + 1), e.y + 88)).join("");
     out.push(
       `<g><title>All endpoints: the workstations of every site</title>` +
-        // A see-through tint (on white it looks like endFill), so the canvas's own dot grid shows through it unchanged.
-        `<rect x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" fill="#5fb8a6" fill-opacity="0.11"/>` +
+        // A see-through tint of the accent, so the canvas's own dot grid shows through it unchanged.
+        `<rect x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" fill="${C.endTint}" fill-opacity="0.06"/>` +
         `<line x1="${e.x}" y1="${e.y}" x2="${e.x + e.w}" y2="${e.y}" stroke="${C.endLine}" stroke-width="1.6"/>` +
-        `<text x="${round(e.x + e.w / 2)}" y="${e.y + e.h - 20}" text-anchor="middle" font-size="16" font-weight="700" fill="${C.endText}">Endpoints</text>` +
+        `<text x="${round(e.x + e.w / 2)}" y="${e.y + e.h - 20}" text-anchor="middle" font-size="16" font-weight="700" fill="${C.muted}">Endpoints</text>` +
         pcs + `</g>`,
     );
   }
 
-  // Network segments: a light zone with its name and subnet.
+  // Network segments: a light zone with its name and subnet, tinted by name (see segmentColorsFor).
+  const segmentColors = segmentColorsFor(L.segments);
   for (const g of L.segments) {
     const pillW = g.subnet ? textWidth(g.subnet, 11) + 16 : 0;
+    const sc = segmentColors(g.name);
     const idle = stateOf(g.system).idleSegments.has(g.ref);
     out.push(
       `<g class="seg${idle ? " idle" : ""}" data-seg="${escapeXml(g.ref)}"><title>${escapeXml(`Segment: ${g.name}${g.subnet ? " (" + g.subnet + ")" : ""} – ${g.count} ${g.count === 1 ? "server" : "servers"}`)}</title>` +
-        `<rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="18" fill="${C.segBody}" stroke="${C.segLine}" stroke-width="1.3"/>` +
-        `<text x="${g.x + 18}" y="${g.y + 21}" font-size="9" font-weight="700" letter-spacing="1.1" fill="${C.segSubnet}">SEGMENT</text>` +
+        `<rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="6" fill="${sc.fill}" stroke="${sc.line}" stroke-width="1"/>` +
+        `<text x="${g.x + 18}" y="${g.y + 21}" font-size="9" font-weight="700" letter-spacing="1.1" font-family="${MONO}" fill="${C.muted}">SEGMENT</text>` +
         `<text x="${g.x + 18}" y="${g.y + 38}" font-size="14" font-weight="700" fill="${C.segText}">${escapeXml(truncate(g.name, Math.max(6, Math.floor((g.w - 40 - pillW) / 8.2))))}</text>` +
         (g.subnet
-          ? `<rect x="${g.x + g.w - 14 - pillW}" y="${g.y + 17}" width="${pillW}" height="20" rx="10" fill="#ffffff" stroke="${C.segLine}"/>` +
-            `<text x="${g.x + g.w - 14 - pillW / 2}" y="${g.y + 31}" text-anchor="middle" font-size="11" font-weight="600" font-family="ui-monospace, Menlo, Consolas, monospace" fill="${C.segSubnet}">${escapeXml(g.subnet)}</text>`
+          ? `<rect x="${g.x + g.w - 14 - pillW}" y="${g.y + 17}" width="${pillW}" height="20" rx="4" fill="${C.field}" stroke="${sc.line}"/>` +
+            `<text x="${g.x + g.w - 14 - pillW / 2}" y="${g.y + 31}" text-anchor="middle" font-size="11" font-weight="600" font-family="${MONO}" fill="${C.segSubnet}">${escapeXml(g.subnet)}</text>`
           : "") +
-        (g.count ? "" : `<text x="${g.x + g.w / 2}" y="${g.y + G.segHead + 20}" text-anchor="middle" font-size="11.5" fill="#7a8594" font-style="italic">no servers in this segment</text>`) +
+        (g.count ? "" : `<text x="${g.x + g.w / 2}" y="${g.y + G.segHead + 20}" text-anchor="middle" font-size="11.5" fill="${C.muted}" font-style="italic">no servers in this segment</text>`) +
         `</g>`,
     );
   }
@@ -747,8 +781,8 @@ export function renderSvg(models, options = {}) {
   for (const e of L.edges) {
     out.push(
       `<g><title>${escapeXml(`${e.system} has servers in ${e.site}`)}</title>` +
-        `<line x1="${round(e.x1)}" y1="${round(e.y1)}" x2="${round(e.x2)}" y2="${round(e.y2)}" stroke="#9aa6b5" stroke-dasharray="4 4"/>` +
-        `<circle cx="${round(e.x2)}" cy="${round(e.y2)}" r="3.5" fill="#9aa6b5"/></g>`,
+        `<line x1="${round(e.x1)}" y1="${round(e.y1)}" x2="${round(e.x2)}" y2="${round(e.y2)}" stroke="${C.idle}" stroke-dasharray="4 4"/>` +
+        `<circle cx="${round(e.x2)}" cy="${round(e.y2)}" r="3.5" fill="${C.idle}"/></g>`,
     );
   }
 
@@ -774,17 +808,17 @@ export function renderSvg(models, options = {}) {
       .filter(([, set]) => set.has(s.ref)).map(([c]) => " " + c).join("");
     const tag = (cls, x, w, fill, text) =>
       `<g class="${cls}"><rect x="${round(x)}" y="${s.y}" width="${w}" height="17" rx="8.5" fill="${fill}"/>` +
-      `<text x="${round(x + w / 2)}" y="${s.y + 12.5}" text-anchor="middle" font-size="10" font-weight="700" fill="#ffffff">${text}</text></g>`;
+      `<text x="${round(x + w / 2)}" y="${s.y + 12.5}" text-anchor="middle" font-size="10" font-weight="700" fill="${C.tagText}">${text}</text></g>`;
     out.push(
       `<g class="srv${classes}" data-key="${escapeXml(s.ref)}"><title>${escapeXml(`${s.name}${L.systems.length ? ` (${s.system})` : ""}${detail ? " – " + detail : ""}`)}</title><g class="body">` +
         serverIcon(cx, s.y + 4, s.role) +
-        `<text x="${cx}" y="${s.y + 66}" text-anchor="middle" font-weight="600" fill="${C.text}" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${escapeXml(truncate(s.name, 18))}</text>` +
-        `<text x="${cx}" y="${s.y + 81}" text-anchor="middle" font-size="11" fill="${C.muted}" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${escapeXml(truncate(sub, 22))}</text>` +
+        `<text x="${cx}" y="${s.y + 66}" text-anchor="middle" font-weight="600" fill="${C.text}" stroke="${C.halo}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${escapeXml(truncate(s.name, 18))}</text>` +
+        `<text x="${cx}" y="${s.y + 81}" text-anchor="middle" font-size="11" fill="${C.muted}" stroke="${C.halo}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${escapeXml(truncate(sub, 22))}</text>` +
         `</g>` +
-        tag("off-tag", cx + 14, 32, "#5d6b7b", "OFF") +
-        tag("stop-tag", cx + 14, 60, "#5d6b7b", "STOPPED") +
-        tag("drain-tag", cx + 14, 72, "#5d6b7b", "NO TRAFFIC") +
-        tag("pdb-tag", cx - 90, 76, "#b45309", "PRIMARY DB") +
+        tag("off-tag", cx + 14, 32, C.tagOff, "OFF") +
+        tag("stop-tag", cx + 14, 60, C.tagOff, "STOPPED") +
+        tag("drain-tag", cx + 14, 72, C.tagOff, "NO TRAFFIC") +
+        tag("pdb-tag", cx - 90, 76, C.pdb, "PRIMARY DB") +
         `</g>`,
     );
   }
@@ -795,36 +829,39 @@ export function renderSvg(models, options = {}) {
     if (c.zone) { // a pill, like the zone itself
       const b = c.labelBox;
       out.push(
-        `<g ${connAttrs(c, "conn-label")}><rect x="${round(b.x)}" y="${round(b.y)}" width="${round(b.w)}" height="${b.h}" rx="${b.h / 2}" fill="${C.endFill}" stroke="${C.conn}" stroke-width="1.2"/>` +
-        `<text x="${c.labelX}" y="${round(b.y + b.h / 2 + 4)}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${C.endText}">${escapeXml(c.label)}</text></g>`,
+        `<g ${connAttrs(c, "conn-label")}><rect x="${round(b.x)}" y="${round(b.y)}" width="${round(b.w)}" height="${b.h}" rx="5" fill="${C.endFill}" stroke="${C.conn}" stroke-width="1.2"/>` +
+        `<text x="${c.labelX}" y="${round(b.y + b.h / 2 + 4)}" text-anchor="middle" font-size="11.5" font-weight="700" font-family="${MONO}" fill="${C.conn}">${escapeXml(c.label)}</text></g>`,
       );
       continue;
     }
+    // The protocol and ports on a small white pill, so the text never sits on a line.
+    const b = c.labelBox;
     out.push(
-      `<g ${connAttrs(c, "conn-label")}><text x="${c.labelX}" y="${c.labelY}" text-anchor="middle" font-size="11" font-weight="600" fill="${C.conn}" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${escapeXml(truncate(c.label, 30))}</text></g>`,
+      `<g ${connAttrs(c, "conn-label")}><rect x="${round(b.x)}" y="${round(b.y)}" width="${round(b.w)}" height="${b.h}" rx="4" fill="${C.field}" stroke="${C.connPill}" stroke-width="1"/>` +
+        `<text x="${c.labelX}" y="${c.labelY}" text-anchor="middle" font-size="11" font-weight="600" font-family="${MONO}" fill="${C.conn}">${escapeXml(truncate(c.label, 30))}</text></g>`,
     );
   }
 
   for (const l of L.links) {
     out.push(
       `<g><title>${escapeXml(`${l.from} → ${l.to}${l.protocol ? " (" + l.protocol + ")" : ""}`)}</title>` +
-        `<path d="${l.d}" fill="none" stroke="#3b4a5e" stroke-width="1.6" marker-end="url(#arrow)"/>` +
+        `<path d="${l.d}" fill="none" stroke="${C.link}" stroke-width="1.6" marker-end="url(#arrow)"/>` +
         (l.protocol
-          ? `<text x="${l.labelX}" y="${l.labelY}" text-anchor="middle" font-size="11" fill="#3b4a5e" stroke="#ffffff" stroke-width="3" paint-order="stroke">${escapeXml(truncate(l.protocol, 26))}</text>`
+          ? `<text x="${l.labelX}" y="${l.labelY}" text-anchor="middle" font-size="11" fill="${C.link}" stroke="${C.bg}" stroke-width="3" paint-order="stroke">${escapeXml(truncate(l.protocol, 26))}</text>`
           : "") +
         `</g>`,
     );
   }
 
   for (const s of L.systems) {
-    const textColor = s.described ? "#ffffff" : "#1f3a5f";
+    const textColor = s.described ? C.text : C.muted;
     out.push(
       `<g><title>${escapeXml(s.name + (s.described ? "" : " (not described yet)"))}</title>` +
         `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" rx="${s.h / 2}" ` +
-        (s.described ? `fill="#1f3a5f" stroke="#1f3a5f"` : `fill="#ffffff" stroke="#1f3a5f" stroke-dasharray="5 4"`) +
+        (s.described ? `fill="${C.sysFill}" stroke="${C.siteLine}"` : `fill="${C.bg}" stroke="${C.siteLine}" stroke-dasharray="5 4"`) +
         `/>` +
         `<text x="${s.x + s.w / 2}" y="${s.y + (s.described ? s.h / 2 + 5 : 20)}" text-anchor="middle" font-weight="600" fill="${textColor}">${escapeXml(truncate(s.name, 18))}</text>` +
-        (s.described ? "" : `<text x="${s.x + s.w / 2}" y="${s.y + 35}" text-anchor="middle" font-size="10" font-style="italic" fill="#5d6b7b">not described yet</text>`) +
+        (s.described ? "" : `<text x="${s.x + s.w / 2}" y="${s.y + 35}" text-anchor="middle" font-size="10" font-style="italic" fill="${C.muted}">not described yet</text>`) +
         `</g>`,
     );
   }
