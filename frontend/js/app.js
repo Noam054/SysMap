@@ -305,7 +305,7 @@ async function pageSystem(name) {
           el("tr", {},
             el("td", {}, g.site),
             el("td", {}, g.name),
-            el("td", { class: "mono" }, g.subnet || "—"),
+            el("td", { class: "mono", dir: "ltr" }, g.subnet || "—"),
             el("td", {}, (model.servers || []).filter((x) => x.segment === g.name && x.site === g.site).map((x) => x.name).join(", ") || "—")))))
     : null;
 
@@ -317,15 +317,15 @@ async function pageSystem(name) {
           el("tr", {},
             el("td", {}, endText(c.from)),
             el("td", {}, `${c.both ? "↔" : "→"} ${endText(c.to)}`),
-            el("td", {}, c.protocol),
-            el("td", {}, c.ports)))))
+            el("td", { class: "mono", dir: "ltr" }, c.protocol),
+            el("td", { class: "mono", dir: "ltr" }, c.ports)))))
     : null;
 
   const links = model.links || [];
   const linksTable = links.length
     ? el("table", { class: "connections" },
         el("thead", {}, el("tr", {}, ["System", "Protocol / port"].map((h) => el("th", {}, h)))),
-        el("tbody", {}, links.map((l) => el("tr", {}, el("td", {}, l.to), el("td", {}, l.protocol || "")))))
+        el("tbody", {}, links.map((l) => el("tr", {}, el("td", {}, l.to), el("td", { class: "mono", dir: "ltr" }, l.protocol || "")))))
     : null;
 
   const legend = el("div", { class: "legend" },
@@ -359,16 +359,21 @@ async function pageSystem(name) {
         player ? player.button : null,
         el("a", { class: "btn small", href: `#/edit/${encodeURIComponent(model.system)}` }, "Edit answers"),
         el("button", { type: "button", class: "btn danger small", onclick: (e) => deleteSystem(model.system, e.currentTarget) }, "Delete"))),
-    legend,
-    canvas,
-    segTable ? el("h2", { class: "section-title" }, "Network segments") : null,
-    segTable,
-    table ? el("h2", { class: "section-title" }, "Connections (port openings)") : null,
-    table,
-    linksTable ? el("h2", { class: "section-title" }, "Connects to other systems") : null,
-    linksTable,
-    stepsTable ? el("h2", { class: "section-title" }, "Skipping process") : null,
-    stepsTable,
+    // The diagram on the left, its details beside it on wide screens (below it on narrow ones).
+    el("div", { class: "system-layout" },
+      el("section", { class: "diagram-pane", "aria-label": "Diagram" }, legend, canvas),
+      segTable || table || linksTable || stepsTable
+        ? el("aside", { class: "details-pane", "aria-label": "Details" },
+            el("p", { class: "live-label" }, "Details"),
+            segTable ? el("h2", { class: "section-title" }, "Network segments") : null,
+            segTable,
+            table ? el("h2", { class: "section-title" }, "Connections (port openings)") : null,
+            table,
+            linksTable ? el("h2", { class: "section-title" }, "Connects to other systems") : null,
+            linksTable,
+            stepsTable ? el("h2", { class: "section-title" }, "Skipping process") : null,
+            stepsTable)
+        : null),
   ];
 }
 
