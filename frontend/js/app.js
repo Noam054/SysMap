@@ -4,6 +4,7 @@ import { confirmDialog, messageDialog } from "./dialog.js";
 import { el } from "./dom.js";
 import { renderForm } from "./form-ui.js";
 import { normalize } from "./model.js";
+import { NO_TEAM, filterByTeam, groupByTeam } from "./teams.js";
 
 const app = document.getElementById("app");
 
@@ -14,6 +15,7 @@ const routes = [
   [/^#\/submissions$/, "submissions", pageSubmissions],
   [/^#\/diagram$/, "diagram", pageDiagram],
   [/^#\/diagram\/(.+)$/, "diagram", pageSystem],
+  [/^#\/teams$/, "teams", pageTeams],
 ];
 
 let routeToken = 0;
@@ -63,12 +65,13 @@ async function pageHome() {
 }
 
 async function pageFill(id) {
-  const definition = await api.questionnaire(id);
+  const [definition, teams] = await Promise.all([api.questionnaire(id), api.teams()]);
   const preview = livePreview();
+  const team = teamSelect(teams, null, { id: "fill-team" });
   const form = renderForm(definition, {
     onChange: preview.update,
     onSubmit: async (answers) => {
-      const saved = await api.submit(definition.id, answers);
+      const saved = await api.submit(definition.id, answers, team.value ? { team_id: Number(team.value) } : {});
       app.replaceChildren(
         el("div", { class: "banner ok" }, `Saved. Thank you! The answers for “${saved.system}” are now part of the diagram.`),
         el("div", { class: "actions" },
@@ -86,8 +89,24 @@ async function pageFill(id) {
   });
   return [
     el("div", { class: "page-head" }, el("h1", {}, definition.title), form.helpButton),
-    el("div", { class: "fill-layout" }, el("div", { class: "fill-form" }, form), preview.node),
+    el("div", { class: "fill-layout" },
+      el("div", { class: "fill-form" },
+        el("div", { class: "team-pick" },
+          el("label", { for: "fill-team" }, "Team"),
+          el("p", { class: "help" }, teams.length
+            ? "The team that owns this system. You can change it later on the system's page."
+            : ["No teams yet. ", el("a", { href: "#/teams" }, "Add teams"), " to give this system an owner, or save it without one."]),
+          team),
+        form),
+      preview.node),
   ];
+}
+
+// A <select> of the teams, with "No team" first (value ""). selectedId: a team id, or null.
+function teamSelect(teams, selectedId, attrs = {}) {
+  return el("select", { class: "team-select", ...attrs },
+    el("option", { value: "", selected: selectedId == null }, NO_TEAM),
+    teams.map((t) => el("option", { value: t.id, selected: t.id === selectedId }, t.name)));
 }
 
 // Edit a system's answers: the form starts from its newest answers, in the questionnaire version they were
@@ -164,10 +183,11 @@ async function pageSubmissions() {
     el("h1", {}, "Submissions"),
     rows.length
       ? el("table", {},
-          el("thead", {}, el("tr", {}, ["System", "Questionnaire", "Version", "Saved", ""].map((h) => el("th", {}, h)))),
+          el("thead", {}, el("tr", {}, ["System", "Team", "Questionnaire", "Version", "Saved", ""].map((h) => el("th", {}, h)))),
           el("tbody", {}, rows.map((r) =>
             el("tr", {},
               el("td", {}, r.system),
+              el("td", { class: r.team ? null : "muted" }, r.team || NO_TEAM),
               el("td", {}, r.questionnaire),
               el("td", {}, r.version),
               el("td", {}, new Date(r.created_at).toLocaleString()),
@@ -179,11 +199,11 @@ async function pageSubmissions() {
 
 const systemHref = (name) => `#/diagram/${encodeURIComponent(name)}`;
 
-// Diagram tab: the list of systems. Each one opens its own full-page diagram.
+// Diagram tab: the list of systems, under the team that owns each one. Each opens its own full-page diagram.
+const TEAM_FILTER_KEY = "sysmap.teamFilter"; // the filter stays while moving between pages
 async function pageDiagram() {
-  const models = (await api.model())
-    .filter((m) => m && m.system)
-    .sort((a, b) => a.system.localeCompare(b.system));
+  const [allModels, systems] = await Promise.all([api.model(), api.systems()]);
+  const models = allModels.filter((m) => m && m.system);
   if (!models.length) {
     return [
       el("h1", {}, "Diagram"),
@@ -192,11 +212,9 @@ async function pageDiagram() {
     ];
   }
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  return [
-    el("h1", {}, "Diagram"),
-    el("p", { class: "muted" }, "Choose a system to see its diagram."),
+  const systemList = (list) =>
     el("ul", { class: "system-list" },
-      models.map((m) => {
+      list.map((m) => {
         const servers = (m.servers || []).length;
         const segs = (m.segments || []).length;
         const conns = (m.connections || []).length;
@@ -210,13 +228,49 @@ async function pageDiagram() {
               count(servers, "server", "servers"),
               conns ? `, ${count(conns, "connection", "connections")}` : ""),
             el("span", { class: "arrow", "aria-hidden": "true" }, "→")));
-      })),
+      }));
+
+  const groups = groupByTeam(models, systems);
+  // No system has a team yet: the plain list, as before teams existed.
+  if (groups.every((g) => g.team === null)) {
+    return [
+      el("h1", {}, "Diagram"),
+      el("p", { class: "muted" }, "Choose a system to see its diagram. ",
+        el("a", { href: "#/teams" }, "Teams"), " can own systems; then the list is grouped by team."),
+      systemList(groups[0].models),
+    ];
+  }
+
+  const list = el("div", { class: "team-groups" });
+  const saved = sessionStorage.getItem(TEAM_FILTER_KEY) || "all";
+  const filter = el("select", { id: "team-filter", class: "team-select" },
+    el("option", { value: "all" }, "All teams"),
+    groups.filter((g) => g.team).map((g) => el("option", { value: g.team.id }, g.label)),
+    groups.some((g) => !g.team) ? el("option", { value: "none" }, NO_TEAM) : null);
+  filter.value = [...filter.options].some((o) => o.value === saved) ? saved : "all"; // a deleted team: all
+  const draw = () => {
+    sessionStorage.setItem(TEAM_FILTER_KEY, filter.value);
+    list.replaceChildren(...filterByTeam(groups, filter.value).map((g) =>
+      el("section", { class: "team-group" },
+        el("h2", { class: g.team ? "team-heading" : "team-heading none" }, g.label,
+          el("span", { class: "team-count" }, count(g.models.length, "system", "systems"))),
+        systemList(g.models))));
+  };
+  filter.addEventListener("change", draw);
+  draw();
+  return [
+    el("h1", {}, "Diagram"),
+    el("div", { class: "list-tools" },
+      el("p", { class: "muted" }, "Choose a system to see its diagram."),
+      el("div", { class: "team-filter" }, el("label", { for: "team-filter" }, "Team"), filter)),
+    list,
   ];
 }
 
 // One system, full page: its diagram on a dotted canvas, then its connections.
 async function pageSystem(name) {
-  const model = (await api.model()).find((m) => m && m.system === name);
+  const [models, systems, teams] = await Promise.all([api.model(), api.systems(), api.teams()]);
+  const model = models.find((m) => m && m.system === name);
   const back = el("a", { class: "back", href: "#/diagram" }, "← All systems");
   if (!model) {
     return [back, el("h1", {}, name), el("p", { class: "muted" }, "This system is not in the diagram (it may have been deleted).")];
@@ -295,7 +349,9 @@ async function pageSystem(name) {
   return [
     back,
     el("div", { class: "system-head" },
-      el("h1", {}, model.system),
+      el("div", { class: "system-title" },
+        el("h1", {}, model.system),
+        systemTeamPicker(model.system, (systems.find((x) => x.name === model.system) || {}).team || null, teams)),
       el("div", { class: "actions" },
         el("button", { type: "button", class: "btn ghost small", onclick: () => download(`${file}.svg`, new Blob([svgFile], { type: "image/svg+xml" })) }, "SVG"),
         el("button", { type: "button", class: "btn ghost small", onclick: async () => download(`${file}.png`, await svgToPng(svgFile, width, height)) }, "PNG"),
@@ -405,6 +461,122 @@ function skippingSummary(model, frames) {
     group("Communication that stops", stops, "stops"),
     group("Communication that starts", starts, "starts"),
     stops.length || starts.length ? null : el("p", { class: "muted" }, "No communication changes."));
+}
+
+// The team that owns a system, changed in place. Saved at once; a short note says so.
+function systemTeamPicker(system, team, teams) {
+  const select = teamSelect(teams, team ? team.id : null, { id: "system-team", "aria-label": "Team" });
+  const note = el("span", { class: "team-note", role: "status" });
+  let current = select.value;
+  let timer;
+  select.addEventListener("change", async () => {
+    select.disabled = true;
+    clearTimeout(timer);
+    note.textContent = "Saving…";
+    try {
+      await api.setSystemTeam(system, select.value ? Number(select.value) : null);
+      current = select.value;
+      note.textContent = "Saved";
+      timer = setTimeout(() => { note.textContent = ""; }, 2000);
+    } catch (err) {
+      select.value = current;
+      note.textContent = "";
+      await messageDialog({ title: "Could not change the team", message: err.message });
+    } finally {
+      select.disabled = false;
+    }
+  });
+  return el("div", { class: "system-team" },
+    el("label", { for: "system-team" }, "Team"),
+    teams.length ? select : el("a", { href: "#/teams" }, "Add teams"),
+    note);
+}
+
+// ---------- teams ----------
+
+// Teams tab: add, rename and delete teams. A team that owns systems cannot be deleted.
+async function pageTeams() {
+  const teams = await api.teams();
+  const error = el("div", { class: "banner error", hidden: true });
+  const showError = (message) => { error.textContent = message; error.hidden = !message; };
+
+  const name = el("input", { type: "text", id: "new-team", maxlength: 100, placeholder: "Team name", autocomplete: "off" });
+  const add = el("form", { class: "team-add card", onsubmit: async (e) => {
+    e.preventDefault();
+    showError("");
+    try {
+      await api.createTeam(name.value);
+      route();
+    } catch (err) {
+      showError(err.message);
+      name.focus();
+    }
+  } },
+    el("label", { for: "new-team" }, "New team"),
+    el("div", { class: "team-add-row" }, name, el("button", { type: "submit", class: "btn" }, "Add team")));
+
+  return [
+    el("h1", {}, "Teams"),
+    el("p", { class: "muted" }, "Each system belongs to one team; a team can own many systems. Choose a system's team when you fill in the questionnaire, or on the system's page."),
+    add,
+    error,
+    teams.length
+      ? el("ul", { class: "team-list" }, teams.map((t) => teamCard(t, showError)))
+      : el("p", { class: "muted" }, "No teams yet."),
+  ];
+}
+
+function teamCard(team, showError) {
+  const owns = team.systems.length;
+  const title = el("h2", {}, team.name);
+  const input = el("input", { type: "text", value: team.name, maxlength: 100, "aria-label": `New name for ${team.name}` });
+  const view = el("div", { class: "team-card-head" },
+    title,
+    el("span", { class: "team-count" }, `${owns} ${owns === 1 ? "system" : "systems"}`),
+    el("div", { class: "team-buttons" },
+      el("button", { type: "button", class: "btn ghost small", onclick: () => { edit.hidden = false; view.hidden = true; input.select(); } }, "Rename"),
+      el("button", {
+        type: "button", class: "btn danger small", disabled: owns > 0,
+        title: owns ? "Move its systems to another team first" : null,
+        onclick: async (e) => {
+          const button = e.currentTarget;
+          const ok = await confirmDialog({
+            title: `Delete “${team.name}”?`, message: "The team is removed. It owns no systems.", confirmLabel: "Delete", danger: true });
+          if (!ok) return;
+          button.disabled = true;
+          try {
+            await api.deleteTeam(team.id);
+            route();
+          } catch (err) {
+            button.disabled = false;
+            showError(err.message);
+          }
+        },
+      }, "Delete")));
+  const cancel = () => { input.value = team.name; edit.hidden = true; view.hidden = false; };
+  const edit = el("form", { class: "team-card-head", hidden: true, onsubmit: async (e) => {
+    e.preventDefault();
+    showError("");
+    try {
+      await api.renameTeam(team.id, input.value);
+      route();
+    } catch (err) {
+      showError(err.message);
+      input.focus();
+    }
+  } },
+    input,
+    el("div", { class: "team-buttons" },
+      el("button", { type: "submit", class: "btn small" }, "Save"),
+      el("button", { type: "button", class: "btn ghost small", onclick: cancel }, "Cancel")));
+  input.addEventListener("keydown", (e) => { if (e.key === "Escape") cancel(); });
+
+  return el("li", { class: "card team-card" },
+    view,
+    edit,
+    owns
+      ? el("p", { class: "team-systems" }, team.systems.map((s, i) => [i ? ", " : "", el("a", { href: systemHref(s) }, s)]))
+      : el("p", { class: "muted team-systems" }, "No systems yet."));
 }
 
 async function deleteSystem(name, button) {

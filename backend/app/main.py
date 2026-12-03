@@ -5,13 +5,14 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import Body, FastAPI, HTTPException
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.core.diagram import build_mermaid
 from app.core.normalize import normalize
 from app.core.schema_check import check_definition
 from app.core.validation import validate_answers
+from app import teams
 from app.db import SessionLocal, Submission, init_db
 
 logger = logging.getLogger("sysmap")
@@ -20,6 +21,21 @@ BASE = Path(__file__).resolve().parent.parent
 QUESTIONNAIRE_DIR = Path(os.environ.get("QUESTIONNAIRE_DIR", BASE / "questionnaires"))
 
 app = FastAPI(title="SysMap")
+
+
+@app.exception_handler(teams.NotFound)
+def _not_found(request, exc):
+    return JSONResponse({"detail": str(exc)}, status_code=404)
+
+
+@app.exception_handler(teams.Conflict)
+def _conflict(request, exc):
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@app.exception_handler(teams.Invalid)
+def _invalid(request, exc):
+    return JSONResponse({"detail": str(exc)}, status_code=422)
 
 
 def load_all_questionnaires():
@@ -96,7 +112,8 @@ def get_questionnaire(qid: str, version: Optional[int] = None):
 def create_submission(payload: dict = Body(...)):
     """New answers, in the latest questionnaire. Editing a system's answers also sends
     "version" (the questionnaire version they were given in) and "replaces" (the system's name before the
-    edit): when the name changed, the system's earlier submissions move to the new name with it."""
+    edit): when the name changed, the system's earlier submissions move to the new name with it.
+    "team_id", optional: the team that owns the system (null: no team). Left out, the team stays as it is."""
     version = payload.get("version")
     if version is not None and (not isinstance(version, int) or isinstance(version, bool)):
         raise HTTPException(422, "version must be a number")
@@ -112,7 +129,10 @@ def create_submission(payload: dict = Body(...)):
             if db.query(Submission).filter(Submission.system_name == model["system"]).first():
                 raise HTTPException(409, f"Another system is already called “{model['system']}”. Choose a different name.")
             db.query(Submission).filter(Submission.system_name == replaces).update({"system_name": model["system"]})
+            teams.rename_system(db, replaces, model["system"])
             logger.info("Renamed system %r to %r", replaces, model["system"])
+        if "team_id" in payload:
+            teams.set_system_team(db, model["system"], payload["team_id"], must_exist=False)
         row = Submission(
             questionnaire_id=definition["id"],
             questionnaire_version=definition["version"],
@@ -125,10 +145,11 @@ def create_submission(payload: dict = Body(...)):
         return {"id": row.id, "system": row.system_name}
 
 
-def _summary(r):
+def _summary(r, team=None):
     return {
         "id": r.id,
         "system": r.system_name,
+        "team": team["name"] if team else None,
         "questionnaire": r.questionnaire_id,
         "version": r.questionnaire_version,
         "created_at": r.created_at.isoformat(),
@@ -139,7 +160,8 @@ def _summary(r):
 def list_submissions():
     with SessionLocal() as db:
         rows = db.query(Submission).order_by(Submission.created_at.desc()).all()
-        return [_summary(r) for r in rows]
+        by_system = teams.teams_by_system(db)
+        return [_summary(r, by_system.get(r.system_name)) for r in rows]
 
 
 @app.get("/api/submissions/{submission_id}")
@@ -175,11 +197,60 @@ def delete_system(name: str):
     The name is a query parameter (?name=...) because system names may contain '/'."""
     with SessionLocal() as db:
         deleted = db.query(Submission).filter(Submission.system_name == name).delete()
+        teams.delete_system(db, name)
         db.commit()
     if not deleted:
         raise HTTPException(404, "Unknown system")
     logger.info("Deleted system %r (%d submissions)", name, deleted)
     return {"system": name, "deleted": deleted}
+
+
+@app.get("/api/systems")
+def list_systems():
+    """Every system, with the team that owns it (null: no team)."""
+    with SessionLocal() as db:
+        return teams.list_systems(db)
+
+
+@app.put("/api/systems/team")
+def set_system_team(name: str, payload: dict = Body(...)):
+    """Give a system a team, or none: {"team_id": 3} or {"team_id": null}. ?name=..., as for delete."""
+    with SessionLocal() as db:
+        result = teams.set_system_team(db, name, payload.get("team_id"))
+        db.commit()
+        return result
+
+
+# ---------- teams ----------
+
+@app.get("/api/teams")
+def list_teams():
+    with SessionLocal() as db:
+        return teams.list_teams(db)
+
+
+@app.post("/api/teams", status_code=201)
+def create_team(payload: dict = Body(...)):
+    with SessionLocal() as db:
+        result = teams.create_team(db, payload.get("name"))
+        db.commit()
+        return result
+
+
+@app.patch("/api/teams/{team_id}")
+def rename_team(team_id: int, payload: dict = Body(...)):
+    with SessionLocal() as db:
+        result = teams.rename_team(db, team_id, payload.get("name"))
+        db.commit()
+        return result
+
+
+@app.delete("/api/teams/{team_id}")
+def delete_team(team_id: int):
+    with SessionLocal() as db:
+        result = teams.delete_team(db, team_id)
+        db.commit()
+        return result
 
 
 @app.get("/api/model")

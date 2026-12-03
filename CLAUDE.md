@@ -17,6 +17,8 @@ status from the monitoring systems.
 - `frontend/`: plain HTML + JS modules, served by the backend. `diagram.js` draws the SVG itself.
 - `backend/app/core/`: pure Python (validation, normalization, Mermaid text, questionnaire checker).
 - `backend/app/`: FastAPI + SQLAlchemy. Answers are stored raw as JSONB, next to the normalized model.
+- `backend/app/teams.py`: teams and the systems they own (tables `teams`, `systems`; a system with no row has no team).
+  Kept apart from the questionnaires. Frontend: the Teams tab, `frontend/js/teams.js` (grouping for the Diagram tab).
 - `backend/questionnaires/`: the questions, as versioned JSON. Format: `docs/questionnaire-format.md`.
 - `charts/sysmap/`: Helm chart (a Service only, no ingress yet).
 
@@ -46,7 +48,8 @@ status from the monitoring systems.
 - **Never run yet:** the real FastAPI app, the Docker image, the Helm chart and Postgres. These were written
   without being able to install or run them, so expect small fixes on the first real run. Start there.
 - Known shortcuts: tables are created at startup (`init_db`), so add Alembic migrations before real use.
-  There is no authentication and no audit history yet.
+  There is no authentication and no audit history yet. Teams only show ownership and filter the lists;
+  limiting who may edit a system to its team comes with login.
 
 ## Likely next steps
 
